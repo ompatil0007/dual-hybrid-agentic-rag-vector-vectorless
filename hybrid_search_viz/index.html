@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agentic RAG & Dual-Path Hybrid Search Orchestrator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-container">
+    
+    <!-- Top Navigation Bar -->
+    <header class="top-nav">
+      <div class="nav-brand">
+        <div class="logo-badge">
+          <div class="logo-pulse"></div>
+          <span class="logo-icon">⚡</span>
+        </div>
+        <div class="brand-text">
+          <h1>Agentic RAG Swarm</h1>
+          <span class="brand-subtitle">Dual-Path Hybrid Retrieval & Structural Quality Gates</span>
+        </div>
+      </div>
+
+      <div class="nav-status">
+        <div class="status-chip" id="store-status-badge">
+          <span class="status-dot online"></span>
+          <span id="store-status-text">Store: Ready</span>
+        </div>
+        <div class="status-chip secondary" id="doc-badge">
+          <span class="chip-label">Doc:</span>
+          <span id="active-doc-name" class="chip-value">None</span>
+        </div>
+        <div class="status-chip secondary" id="chunks-badge">
+          <span class="chip-label">Chunks:</span>
+          <span id="active-chunk-count" class="chip-value">0</span>
+        </div>
+        <button id="btn-reset-store" class="btn-icon" title="Reset Store and Clear Ingested Documents">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 21v-5h5"/></svg>
+          <span>Reset</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Empty Store Warning Banner -->
+    <div id="store-warning" class="warning-banner hidden">
+      <div class="warning-content">
+        <svg class="warning-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <span><strong>Store is currently empty:</strong> Please ingest a document below before executing hybrid queries.</span>
+      </div>
+      <button class="btn-dismiss" onclick="switchStage(1)">Go to Ingestion</button>
+    </div>
+
+    <!-- Stepper Navigation -->
+    <nav class="pipeline-stepper">
+      <button class="step-tab active" data-step="1" onclick="switchStage(1)">
+        <span class="step-num">01</span>
+        <div class="step-info">
+          <span class="step-title">Ingestion</span>
+          <span class="step-desc">Agent 1: Parser (.md/.pdf/.txt)</span>
+        </div>
+      </button>
+
+      <button class="step-tab" data-step="2" onclick="switchStage(2)">
+        <span class="step-num">02</span>
+        <div class="step-info">
+          <span class="step-title">JSON Tree</span>
+          <span class="step-desc">Vectorless Structural Outline</span>
+        </div>
+      </button>
+
+      <button class="step-tab" data-step="3" onclick="switchStage(3)">
+        <span class="step-num">03</span>
+        <div class="step-info">
+          <span class="step-title">Semantic Chunker</span>
+          <span class="step-desc">Agent 2 & 3: Quality Gate</span>
+        </div>
+      </button>
+
+      <button class="step-tab" data-step="4" onclick="switchStage(4)">
+        <span class="step-num">04</span>
+        <div class="step-info">
+          <span class="step-title">Hybrid Search</span>
+          <span class="step-desc">Agent 4, 5 & 6: Dual Retrieval</span>
+        </div>
+      </button>
+    </nav>
+
+    <!-- Main Workspace Area -->
+    <main class="main-content">
+
+      <!-- STAGE 1: INGESTION -->
+      <section id="stage-1" class="stage-panel active">
+        <div class="panel-header">
+          <div>
+            <h2>Stage 1: Document Ingestion & Structural Parser</h2>
+            <p>Upload a Markdown, PDF, or Plain Text document. Agent 1 extracts the hierarchical heading tree and builds the Vectorless JSON Contract.</p>
+          </div>
+          <div class="sample-actions">
+            <span class="label">Quick Samples:</span>
+            <button class="btn-pill" onclick="loadSample('pdf_guide')">📄 Seminar Guide (.pdf)</button>
+            <button class="btn-pill" onclick="loadSample('acme')">Acme AI Platform (.md)</button>
+            <button class="btn-pill" onclick="loadSample('ml')">ML Syllabus (.md)</button>
+            <button class="btn-pill" onclick="loadSample('txt_spec')">📝 Technical Notes (.txt)</button>
+          </div>
+        </div>
+
+        <div class="ingestion-grid">
+          <!-- Drop Zone -->
+          <div class="drop-card" id="drop-zone">
+            <input type="file" id="file-input" accept=".md,.txt,.pdf,.markdown" hidden>
+            <div class="drop-content" onclick="document.getElementById('file-input').click()">
+              <div class="drop-icon">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </div>
+              <h3>Drag & drop your document here</h3>
+              <p>Supports <code>.md</code>, <code>.pdf</code>, <code>.txt</code> (Auto-detects H1-H4 headings)</p>
+              <button class="btn-secondary" type="button">Browse Files</button>
+            </div>
+          </div>
+
+          <!-- Document Preview -->
+          <div class="preview-card">
+            <div class="card-header">
+              <span id="preview-filename">Raw Content Preview</span>
+              <span class="tag" id="preview-filetype">Plain / Markdown</span>
+            </div>
+            <textarea id="doc-preview-text" placeholder="Upload a document or pick a quick sample above to view its contents..."></textarea>
+            <div class="preview-actions">
+              <button id="btn-process-doc" class="btn-primary" onclick="processDocument()">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                <span>Process Document & Run Swarm</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STAGE 2: VECTORLESS JSON TREE -->
+      <section id="stage-2" class="stage-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Stage 2: Vectorless JSON Outline Tree</h2>
+            <p>Direct inspection of the structural document schema parsed by Agent 1. This hierarchical tree enables instant structural query reasoning without vector computation.</p>
+          </div>
+          <div class="stats-pills">
+            <span class="stat-pill" id="tree-nodes-count">Headings: 0</span>
+            <span class="stat-pill" id="tree-blocks-count">Blocks: 0</span>
+          </div>
+        </div>
+
+        <div class="tree-grid">
+          <!-- Visual Tree View -->
+          <div class="tree-visual-card">
+            <div class="card-header">
+              <span>Hierarchical Heading Structure</span>
+              <span class="badge">Outline Nodes</span>
+            </div>
+            <div id="tree-hierarchy-view" class="tree-container">
+              <div class="empty-state">No document outline loaded. Process a document in Stage 1.</div>
+            </div>
+          </div>
+
+          <!-- Raw JSON Contract View -->
+          <div class="json-card">
+            <div class="card-header">
+              <span>Document Contract (Pydantic Schema)</span>
+              <button class="btn-copy" onclick="copyJsonTree()">Copy JSON</button>
+            </div>
+            <pre id="raw-json-viewer" class="code-block"><code>// Document JSON schema will appear here after ingestion...</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- STAGE 3: CHUNKING & QUALITY GATE -->
+      <section id="stage-3" class="stage-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Stage 3: Semantic Chunk Pool & Quality Gate</h2>
+            <p>Agent 2 chunks along section boundaries preserving breadcrumbs. Agent 3 evaluates semantic coherence and boundary integrity before storing into pgvector / in-memory index.</p>
+          </div>
+        </div>
+
+        <!-- Chunk Gate Card -->
+        <div class="gate-summary-card" id="chunk-gate-card">
+          <div class="gate-header">
+            <div class="gate-title">
+              <div class="gate-status-indicator pass" id="chunk-gate-status-indicator"></div>
+              <div>
+                <h3>Agent 3: Chunk Quality Gate Evaluation</h3>
+                <span id="chunk-gate-status-label" class="gate-verdict">PASS</span>
+              </div>
+            </div>
+            <div class="gate-metrics">
+              <div class="metric-item">
+                <span class="metric-val" id="gate-coherence-score">1.00</span>
+                <span class="metric-name">Coherence</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-val" id="gate-boundary-score">1.00</span>
+                <span class="metric-name">Boundary Quality</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-val" id="gate-passed-chunks">0 / 0</span>
+                <span class="metric-name">Chunks Passed</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Chunk Grid View -->
+        <div class="chunk-pool-container">
+          <div class="pool-header">
+            <h3>Generated Semantic Chunks</h3>
+            <span class="badge" id="chunk-pool-badge">0 Chunks</span>
+          </div>
+          <div id="chunk-cards-grid" class="chunks-grid">
+            <div class="empty-state">No chunks generated yet. Ingest a document in Stage 1.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STAGE 4: HYBRID SEARCH & SYNTHESIS -->
+      <section id="stage-4" class="stage-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Stage 4: Dual-Path Hybrid Search & Answer Synthesis</h2>
+            <p>Agent 4 executes Dense Vector Search and Vectorless Outline Search simultaneously. Agent 5 verifies evidence sufficiency, and Agent 6 synthesizes a cited response.</p>
+          </div>
+        </div>
+
+        <!-- Query Box -->
+        <div class="query-box-card">
+          <div class="query-input-row">
+            <input type="text" id="query-input" placeholder="Ask any question about your ingested document (e.g. 'What encryption standards are used?' or 'What does section 4 say?')...">
+            <button id="btn-ask" class="btn-primary" onclick="runSearch()">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <span>Run Hybrid Search</span>
+            </button>
+          </div>
+          <div class="sample-queries">
+            <span class="label">Sample Queries:</span>
+            <div class="query-chips" id="query-chips-list">
+              <button class="chip" onclick="setQuery(this.innerText)">What encryption standards does the platform use?</button>
+              <button class="chip" onclick="setQuery(this.innerText)">What does section 4 say about pricing?</button>
+              <button class="chip" onclick="setQuery(this.innerText)">How do the security controls compare to the data plane architecture?</button>
+              <button class="chip" onclick="setQuery(this.innerText)">What is supervised learning and what algorithms are covered?</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dual Path Side-by-Side Comparison -->
+        <div class="dual-path-grid">
+          <!-- Vector Path -->
+          <div class="path-card vector-card">
+            <div class="path-header">
+              <div class="path-title">
+                <span class="path-badge vector">Vector Path</span>
+                <h3>Dense Embedding Search</h3>
+              </div>
+              <span class="path-engine">MiniLM-L6-v2 / Cosine Similarity</span>
+            </div>
+            <p class="path-desc">Matches chunks based on semantic vector distance.</p>
+            <div id="vector-matches-list" class="matches-list">
+              <div class="empty-state">Execute a query above to see dense vector matches.</div>
+            </div>
+          </div>
+
+          <!-- Vectorless Path -->
+          <div class="path-card vectorless-card">
+            <div class="path-header">
+              <div class="path-title">
+                <span class="path-badge vectorless">Vectorless Path</span>
+                <h3>JSON Tree Structure Search</h3>
+              </div>
+              <span class="path-engine">Outline Hierarchy Reasoning</span>
+            </div>
+            <p class="path-desc">Resolves section references, chapters, and outline breadcrumbs.</p>
+            <div id="vectorless-matches-list" class="matches-list">
+              <div class="empty-state">Execute a query above to see vectorless outline matches.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Context Gate & Answer Synthesis Card -->
+        <div class="synthesis-container">
+          <!-- Agent 5 Context Gate -->
+          <div class="gate-summary-card" id="context-gate-card">
+            <div class="gate-header">
+              <div class="gate-title">
+                <div class="gate-status-indicator pass" id="context-gate-indicator"></div>
+                <div>
+                  <h3>Agent 5: Context Validation Gate</h3>
+                  <span id="context-gate-verdict" class="gate-verdict">WAITING</span>
+                </div>
+              </div>
+              <div class="gate-metrics">
+                <div class="metric-item">
+                  <span class="metric-val" id="ctx-sufficiency">0.00</span>
+                  <span class="metric-name">Sufficiency</span>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-val" id="ctx-groundedness">0.00</span>
+                  <span class="metric-name">Groundedness Risk</span>
+                </div>
+                <div class="metric-item">
+                  <span class="metric-val" id="ctx-rel-share">0.00</span>
+                  <span class="metric-name">Relevant Share</span>
+                </div>
+              </div>
+            </div>
+            <div class="gate-reason" id="context-gate-reason">Run a query to evaluate context evidence.</div>
+          </div>
+
+          <!-- Agent 6 Synthesized Answer Card -->
+          <div class="answer-card" id="answer-card">
+            <div class="answer-header">
+              <div class="answer-title">
+                <span class="badge success">Agent 6: Grounded Answer</span>
+                <span class="model-tag" id="answer-model-tag">Heuristic / NIM</span>
+              </div>
+              <div class="answer-timing" id="answer-exec-time">0 ms</div>
+            </div>
+
+            <div class="answer-body" id="answer-text">
+              Synthesized response will appear here after search execution.
+            </div>
+
+            <div class="citations-section">
+              <h4>Explicit Chunk Citations:</h4>
+              <div id="citations-list" class="citations-grid">
+                <!-- Dynamic Citations -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Swarm Orchestrator Logs Drawer -->
+    <aside class="terminal-drawer" id="terminal-drawer">
+      <div class="terminal-header">
+        <div class="terminal-title">
+          <span class="term-dot green"></span>
+          <span>Orchestrator Swarm Terminal</span>
+        </div>
+        <button class="btn-clear-logs" onclick="clearLogs()">Clear</button>
+      </div>
+      <div class="terminal-body" id="terminal-logs">
+        <div class="log-line info">[System] Swarm Orchestrator online. Ready for document ingestion.</div>
+      </div>
+    </aside>
+
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
