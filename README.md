@@ -186,7 +186,5 @@ SIH 2026 Internal Hackathon Winner.
 
 ## Licence & attribution
 
-[MIT](LICENSE) © 2026 Om K. Patil. This project builds on the original
-[`techinical-seminar`](https://github.com/vedant91/techinical-seminar) by
-**vedant91**, also MIT-licensed; the original copyright notice is retained in
+[MIT](LICENSE) © 2026 Om K. Patil. This project builds on the original copyright notice is retained in
 [LICENSE](LICENSE) as the licence requires.
