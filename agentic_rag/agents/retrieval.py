@@ -1,71 +1,99 @@
+"""Agent 4 - RETRIEVAL_AGENT.
+
+Hybrid retrieval: two complementary paths always run and are then merged.
+
+- Path A (VECTOR): dense-embedding similarity over the validated chunk store
+  (pgvector or in-memory). Best for open-ended semantic queries.
+- Path B (VECTORLESS): reasoning over the document structure index (section
+  paths) the way a person uses a table of contents - identify which sections
+  plausibly contain the answer, then descend into those sections' chunks.
+  Essential for multi-hop, comparative, and structural queries.
+
+Every returned chunk is tagged with which path(s) surfaced it.
 """
-Agent 4: Dual-Path Hybrid Retrieval Engine.
-Executes Dense Vector Path and Vectorless JSON Tree Path concurrently,
-then fuses candidates using Reciprocal Rank Fusion (RRF) and reranking.
-"""
+from __future__ import annotations
 
-from typing import List, Dict, Any, Optional
-from collections import defaultdict
-from agentic_rag.contracts import RetrievalResult, RetrievalMatch, Chunk
-from agentic_rag.store import get_store
+import re
+
+from ..contracts import RetrievedChunk, RetrievalResult
+from ..store import VectorStore
+
+_STRUCTURAL_RE = re.compile(r"section\s*(\d+)", re.IGNORECASE)
 
 
-def retrieve_hybrid(
-    query: str,
-    top_k_vector: int = 4,
-    top_k_vectorless: int = 4,
-    top_k_final: int = 5,
-    rrf_k: int = 60,
-) -> RetrievalResult:
-    """
-    Execute dual-path retrieval:
-    1. Dense Vector Similarity Search (pgvector / in-memory cosine)
-    2. Vectorless Structural Outline Search (JSON tree outline navigation)
-    3. Reciprocal Rank Fusion (RRF) to merge candidate chunks
-    """
-    store = get_store()
+def retrieve(query: str, store: VectorStore, embedder, brain,
+             top_k: int, retry_feedback: str | None = None) -> RetrievalResult:
+    # Path A: vector similarity over validated chunks.
+    query_embedding = embedder.embed_query(query)
+    vector_hits = store.search(query_embedding, top_k)
+    # A query that names a section is best served by the structure index; keep
+    # a few vector hits for context but do not let them dilute the section pick.
+    if _STRUCTURAL_RE.search(query):
+        vector_hits = vector_hits[: max(4, top_k // 2)]
 
-    # Path 1: Dense Vector Path
-    vector_matches = store.search_vector(query=query, top_k=top_k_vector)
+    # Path B: vectorless, structure-index based.
+    sections = store.get_sections()
+    chosen = brain.plan_vectorless(sections, query)
+    # The document root prefixes every chunk, so descending into it would pull
+    # the whole document and dilute the merged set. Structure reasoning only
+    # makes sense at or below top-level sections.
+    chosen = [p for p in chosen if " / " in p]
+    if retry_feedback and "vectorless" in retry_feedback.lower():
+        chosen = _broaden(chosen, sections)
+    vectorless_hits: list = []
+    for path in chosen:
+        vectorless_hits.extend(store.chunks_in_section(path))
 
-    # Path 2: Vectorless Structural Outline Path
-    vectorless_matches = store.search_structure(query=query, top_k=top_k_vectorless)
+    # Merge: de-duplicate, keep highest combined relevance, tag source paths.
+    merged: dict[str, RetrievedChunk] = {}
+    for h in vector_hits:
+        merged[h.chunk_id] = RetrievedChunk(
+            chunk_id=h.chunk_id, text=h.text, section_path=h.section_path,
+            source_path="vector", relevance_score=round(max(0.0, h.score), 3),
+        )
+    for h in vectorless_hits:
+        if h.chunk_id in merged:
+            merged[h.chunk_id].source_path = "both"
+            merged[h.chunk_id].relevance_score = max(merged[h.chunk_id].relevance_score, 0.75)
+        else:
+            merged[h.chunk_id] = RetrievedChunk(
+                chunk_id=h.chunk_id, text=h.text, section_path=h.section_path,
+                source_path="vectorless", relevance_score=0.7,
+            )
 
-    # Reciprocal Rank Fusion (RRF)
-    # Score(c) = sum( 1 / (k + rank_i) )
-    rrf_scores: Dict[str, float] = defaultdict(float)
-    matched_chunks_map: Dict[str, Chunk] = {}
+    combined = sorted(merged.values(), key=lambda c: c.relevance_score, reverse=True)
+    combined = combined[: max(top_k * 2, 12)]
 
-    for rank, match in enumerate(vector_matches, start=1):
-        rrf_scores[match.chunk_id] += 1.0 / (rrf_k + rank)
-        chunk = store.get_chunk(match.chunk_id)
-        if chunk:
-            matched_chunks_map[match.chunk_id] = chunk
-
-    for rank, match in enumerate(vectorless_matches, start=1):
-        rrf_scores[match.chunk_id] += 1.0 / (rrf_k + rank)
-        chunk = store.get_chunk(match.chunk_id)
-        if chunk:
-            matched_chunks_map[match.chunk_id] = chunk
-
-    # Sort candidates by fused score
-    sorted_chunk_ids = sorted(rrf_scores.keys(), key=lambda cid: rrf_scores[cid], reverse=True)
-    fused_chunks = [matched_chunks_map[cid] for cid in sorted_chunk_ids if cid in matched_chunks_map][:top_k_final]
-
-    # Fallback if both paths return nothing but store has chunks
-    if not fused_chunks and hasattr(store, "records") and store.records:
-        fused_chunks = [r["chunk"] for r in store.records[:min(3, len(store.records))]]
-
-    return RetrievalResult(
-        query=query,
-        vector_matches=vector_matches,
-        vectorless_matches=vectorless_matches,
-        combined_chunks=fused_chunks,
-        fusion_method=f"Reciprocal Rank Fusion (k={rrf_k})",
-        metrics={
-            "vector_match_count": len(vector_matches),
-            "vectorless_match_count": len(vectorless_matches),
-            "fused_total": len(fused_chunks),
-            "top_fused_score": round(rrf_scores[sorted_chunk_ids[0]], 4) if sorted_chunk_ids else 0.0,
-        },
+    n_v = sum(1 for c in combined if c.source_path == "vector")
+    n_vl = sum(1 for c in combined if c.source_path == "vectorless")
+    n_both = sum(1 for c in combined if c.source_path == "both")
+    reason = (
+        f"vector: {len(vector_hits)} hit(s), vectorless: {len(vectorless_hits)} hit(s) "
+        f"from sections {chosen if chosen else '[]'}; merged -> {len(combined)} chunk(s) "
+        f"(vector={n_v}, vectorless={n_vl}, both={n_both})"
     )
+    return RetrievalResult(
+        stage="retrieval",
+        status="pass" if combined else "fail",
+        confidence=0.9 if combined else 0.0,
+        query=query,
+        retrieved_chunks=combined,
+        reason=reason,
+    )
+
+
+def _broaden(chosen: list[str], sections: list[str]) -> list[str]:
+    """On validator feedback, also descend into parent sections of the picks.
+
+    The document root is excluded: it prefixes every chunk, so pulling it in
+    would dilute the retrieved set instead of enriching it.
+    """
+    out = list(chosen)
+    for path in chosen:
+        while " / " in path:
+            path = path.rsplit(" / ", 1)[0]
+            if " / " not in path:      # reached the document root - too broad
+                break
+            if path in sections and path not in out:
+                out.append(path)
+    return out[:6]

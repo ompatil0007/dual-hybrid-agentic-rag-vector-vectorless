@@ -1,361 +1,442 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Agentic RAG & Dual-Path Hybrid Search Orchestrator</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agentic RAG — Hybrid Retrieval Lab | Om K. Patil</title>
+    <meta name="description" content="6-Agent, Self-Validating Hybrid Retrieval Pipeline combining dense vector search and outline-guided vectorless retrieval. Presented by Om K. Patil.">
+    <meta name="author" content="Om K. Patil">
+    <meta name="theme-color" content="#060913">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="app-container">
-    
-    <!-- Top Navigation Bar -->
-    <header class="top-nav">
-      <div class="nav-brand">
-        <div class="logo-badge">
-          <div class="logo-pulse"></div>
-          <span class="logo-icon">⚡</span>
-        </div>
-        <div class="brand-text">
-          <h1>Agentic RAG Swarm</h1>
-          <span class="brand-subtitle">Dual-Path Hybrid Retrieval & Structural Quality Gates</span>
-        </div>
-      </div>
+<div class="ambient-bg" aria-hidden="true">
+    <div class="glow glow-cyan"></div>
+    <div class="glow glow-violet"></div>
+</div>
 
-      <div class="nav-status">
-        <div class="status-chip" id="store-status-badge">
-          <span class="status-dot online"></span>
-          <span id="store-status-text">Store: Ready</span>
+<div class="app-shell">
+    <!-- ═══════════════════════════════════════ Header ═══ -->
+    <header class="site-header">
+        <div class="header-inner">
+            <div class="brand-group">
+                <div class="brand-mark" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+                        <path d="M2 17l10 5 10-5"/>
+                        <path d="M2 12l10 5 10-5"/>
+                    </svg>
+                </div>
+                <div class="brand-text">
+                    <h1>Agentic RAG — Hybrid Retrieval Lab</h1>
+                    <p class="brand-subtitle">6-Agent, Self-Validating Hybrid Retrieval Pipeline</p>
+                </div>
+            </div>
+
+            <div class="header-right">
+                <div class="presenter-pill">
+                    <div class="presenter-info">
+                        <span class="presenter-name">Om K. Patil</span>
+                        <span class="presenter-role">AI/ML &amp; Full-Stack Developer</span>
+                    </div>
+                    <nav class="profile-links" aria-label="Profile links">
+                        <a href="https://github.com/ompatil0007" target="_blank" rel="noopener noreferrer" class="icon-link" title="GitHub" aria-label="GitHub profile">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.55v-2.16c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.56-.29-5.25-1.28-5.25-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.16 1.18a10.97 10.97 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.55A11.5 11.5 0 0 0 12 .5z"/></svg>
+                        </a>
+                        <a href="https://www.linkedin.com/in/om-patil-okp02" target="_blank" rel="noopener noreferrer" class="icon-link" title="LinkedIn" aria-label="LinkedIn profile">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z"/></svg>
+                        </a>
+                        <a href="https://om-patil-dev.vercel.app" target="_blank" rel="noopener noreferrer" class="icon-link" title="Portfolio" aria-label="Portfolio website">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                        </a>
+                    </nav>
+                </div>
+            </div>
         </div>
-        <div class="status-chip secondary" id="doc-badge">
-          <span class="chip-label">Doc:</span>
-          <span id="active-doc-name" class="chip-value">None</span>
-        </div>
-        <div class="status-chip secondary" id="chunks-badge">
-          <span class="chip-label">Chunks:</span>
-          <span id="active-chunk-count" class="chip-value">0</span>
-        </div>
-        <button id="btn-reset-store" class="btn-icon" title="Reset Store and Clear Ingested Documents">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 21v-5h5"/></svg>
-          <span>Reset</span>
-        </button>
-      </div>
     </header>
 
-    <!-- Empty Store Warning Banner -->
-    <div id="store-warning" class="warning-banner hidden">
-      <div class="warning-content">
-        <svg class="warning-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-        <span><strong>Store is currently empty:</strong> Please ingest a document below before executing hybrid queries.</span>
-      </div>
-      <button class="btn-dismiss" onclick="switchStage(1)">Go to Ingestion</button>
-    </div>
+    <!-- ═══════════════════════════════════════ Main ═══ -->
+    <main class="main-container">
 
-    <!-- Stepper Navigation -->
-    <nav class="pipeline-stepper">
-      <button class="step-tab active" data-step="1" onclick="switchStage(1)">
-        <span class="step-num">01</span>
-        <div class="step-info">
-          <span class="step-title">Ingestion</span>
-          <span class="step-desc">Agent 1: Parser (.md/.pdf/.txt)</span>
-        </div>
-      </button>
-
-      <button class="step-tab" data-step="2" onclick="switchStage(2)">
-        <span class="step-num">02</span>
-        <div class="step-info">
-          <span class="step-title">JSON Tree</span>
-          <span class="step-desc">Vectorless Structural Outline</span>
-        </div>
-      </button>
-
-      <button class="step-tab" data-step="3" onclick="switchStage(3)">
-        <span class="step-num">03</span>
-        <div class="step-info">
-          <span class="step-title">Semantic Chunker</span>
-          <span class="step-desc">Agent 2 & 3: Quality Gate</span>
-        </div>
-      </button>
-
-      <button class="step-tab" data-step="4" onclick="switchStage(4)">
-        <span class="step-num">04</span>
-        <div class="step-info">
-          <span class="step-title">Hybrid Search</span>
-          <span class="step-desc">Agent 4, 5 & 6: Dual Retrieval</span>
-        </div>
-      </button>
-    </nav>
-
-    <!-- Main Workspace Area -->
-    <main class="main-content">
-
-      <!-- STAGE 1: INGESTION -->
-      <section id="stage-1" class="stage-panel active">
-        <div class="panel-header">
-          <div>
-            <h2>Stage 1: Document Ingestion & Structural Parser</h2>
-            <p>Upload a Markdown, PDF, or Plain Text document. Agent 1 extracts the hierarchical heading tree and builds the Vectorless JSON Contract.</p>
-          </div>
-          <div class="sample-actions">
-            <span class="label">Quick Samples:</span>
-            <button class="btn-pill" onclick="loadSample('pdf_guide')">📄 Seminar Guide (.pdf)</button>
-            <button class="btn-pill" onclick="loadSample('acme')">Acme AI Platform (.md)</button>
-            <button class="btn-pill" onclick="loadSample('ml')">ML Syllabus (.md)</button>
-            <button class="btn-pill" onclick="loadSample('txt_spec')">📝 Technical Notes (.txt)</button>
-          </div>
-        </div>
-
-        <div class="ingestion-grid">
-          <!-- Drop Zone -->
-          <div class="drop-card" id="drop-zone">
-            <input type="file" id="file-input" accept=".md,.txt,.pdf,.markdown" hidden>
-            <div class="drop-content" onclick="document.getElementById('file-input').click()">
-              <div class="drop-icon">
-                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-              </div>
-              <h3>Drag & drop your document here</h3>
-              <p>Supports <code>.md</code>, <code>.pdf</code>, <code>.txt</code> (Auto-detects H1-H4 headings)</p>
-              <button class="btn-secondary" type="button">Browse Files</button>
+        <!-- System Status Bar -->
+        <section class="status-strip" aria-label="System status">
+            <div class="status-items">
+                <div class="status-chip">
+                    <span class="status-dot" id="health-dot"></span>
+                    <span class="status-label">Backend</span>
+                    <strong id="status-text">Checking…</strong>
+                </div>
+                <div class="status-chip">
+                    <span class="status-label">Vector Store</span>
+                    <strong id="store-type-val">—</strong>
+                </div>
+                <div class="status-chip">
+                    <span class="status-label">Indexed Chunks</span>
+                    <strong id="chunk-count-val">—</strong>
+                </div>
             </div>
-          </div>
-
-          <!-- Document Preview -->
-          <div class="preview-card">
-            <div class="card-header">
-              <span id="preview-filename">Raw Content Preview</span>
-              <span class="tag" id="preview-filetype">Plain / Markdown</span>
+            <div class="status-right">
+                <span class="status-label" id="page-title-wrap">Stage: <strong id="page-title">Document Upload</strong></span>
+                <span id="pipeline-badge" class="badge badge-idle" role="status" aria-live="polite">IDLE</span>
             </div>
-            <textarea id="doc-preview-text" placeholder="Upload a document or pick a quick sample above to view its contents..."></textarea>
-            <div class="preview-actions">
-              <button id="btn-process-doc" class="btn-primary" onclick="processDocument()">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                <span>Process Document & Run Swarm</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- STAGE 2: VECTORLESS JSON TREE -->
-      <section id="stage-2" class="stage-panel">
-        <div class="panel-header">
-          <div>
-            <h2>Stage 2: Vectorless JSON Outline Tree</h2>
-            <p>Direct inspection of the structural document schema parsed by Agent 1. This hierarchical tree enables instant structural query reasoning without vector computation.</p>
-          </div>
-          <div class="stats-pills">
-            <span class="stat-pill" id="tree-nodes-count">Headings: 0</span>
-            <span class="stat-pill" id="tree-blocks-count">Blocks: 0</span>
-          </div>
+        <!-- Global Inline Alert / Store Warning -->
+        <div id="store-warning" class="alert-banner alert-warning hidden" role="alert"></div>
+        <div id="error-banner" class="alert-banner alert-error hidden" role="alert">
+            <div class="alert-content" id="error-banner-text"></div>
+            <button type="button" class="alert-close" id="error-banner-close" aria-label="Dismiss message">×</button>
         </div>
 
-        <div class="tree-grid">
-          <!-- Visual Tree View -->
-          <div class="tree-visual-card">
-            <div class="card-header">
-              <span>Hierarchical Heading Structure</span>
-              <span class="badge">Outline Nodes</span>
+        <!-- 6-Agent Visual Pipeline -->
+        <section class="pipeline-card" aria-label="6-Agent Pipeline">
+            <div class="pipeline-track">
+                <div class="agent-node" data-agent="ingestion" id="agent-ingestion">
+                    <div class="agent-step">01</div>
+                    <div class="agent-meta">
+                        <span class="agent-name">Ingestion Agent</span>
+                        <span class="agent-state" id="agent-state-ingestion">Idle</span>
+                    </div>
+                </div>
+                <div class="agent-arrow" aria-hidden="true">→</div>
+                <div class="agent-node" data-agent="chunking" id="agent-chunking">
+                    <div class="agent-step">02</div>
+                    <div class="agent-meta">
+                        <span class="agent-name">Chunking Agent</span>
+                        <span class="agent-state" id="agent-state-chunking">Idle</span>
+                    </div>
+                </div>
+                <div class="agent-arrow" aria-hidden="true">→</div>
+                <div class="agent-node" data-agent="chunk_validation" id="agent-chunk_validation">
+                    <div class="agent-step">03</div>
+                    <div class="agent-meta">
+                        <span class="agent-name">Chunk Validator</span>
+                        <span class="agent-state" id="agent-state-chunk_validation">Idle</span>
+                    </div>
+                </div>
+                <div class="agent-arrow" aria-hidden="true">→</div>
+                <div class="agent-node" data-agent="retrieval" id="agent-retrieval">
+                    <div class="agent-step">04</div>
+                    <div class="agent-meta">
+                        <span class="agent-name">Retrieval Agent</span>
+                        <span class="agent-state" id="agent-state-retrieval">Idle</span>
+                    </div>
+                </div>
+                <div class="agent-arrow" aria-hidden="true">→</div>
+                <div class="agent-node" data-agent="retrieval_validation" id="agent-retrieval_validation">
+                    <div class="agent-step">05</div>
+                    <div class="agent-meta">
+                        <span class="agent-name">Retrieval Validator</span>
+                        <span class="agent-state" id="agent-state-retrieval_validation">Idle</span>
+                    </div>
+                </div>
+                <div class="agent-arrow" aria-hidden="true">→</div>
+                <div class="agent-node" data-agent="answer_generation" id="agent-answer_generation">
+                    <div class="agent-step">06</div>
+                    <div class="agent-meta">
+                        <span class="agent-name">Answer Agent</span>
+                        <span class="agent-state" id="agent-state-answer_generation">Idle</span>
+                    </div>
+                </div>
             </div>
-            <div id="tree-hierarchy-view" class="tree-container">
-              <div class="empty-state">No document outline loaded. Process a document in Stage 1.</div>
-            </div>
-          </div>
+        </section>
 
-          <!-- Raw JSON Contract View -->
-          <div class="json-card">
-            <div class="card-header">
-              <span>Document Contract (Pydantic Schema)</span>
-              <button class="btn-copy" onclick="copyJsonTree()">Copy JSON</button>
-            </div>
-            <pre id="raw-json-viewer" class="code-block"><code>// Document JSON schema will appear here after ingestion...</code></pre>
-          </div>
-        </div>
-      </section>
-
-      <!-- STAGE 3: CHUNKING & QUALITY GATE -->
-      <section id="stage-3" class="stage-panel">
-        <div class="panel-header">
-          <div>
-            <h2>Stage 3: Semantic Chunk Pool & Quality Gate</h2>
-            <p>Agent 2 chunks along section boundaries preserving breadcrumbs. Agent 3 evaluates semantic coherence and boundary integrity before storing into pgvector / in-memory index.</p>
-          </div>
-        </div>
-
-        <!-- Chunk Gate Card -->
-        <div class="gate-summary-card" id="chunk-gate-card">
-          <div class="gate-header">
-            <div class="gate-title">
-              <div class="gate-status-indicator pass" id="chunk-gate-status-indicator"></div>
-              <div>
-                <h3>Agent 3: Chunk Quality Gate Evaluation</h3>
-                <span id="chunk-gate-status-label" class="gate-verdict">PASS</span>
-              </div>
-            </div>
-            <div class="gate-metrics">
-              <div class="metric-item">
-                <span class="metric-val" id="gate-coherence-score">1.00</span>
-                <span class="metric-name">Coherence</span>
-              </div>
-              <div class="metric-item">
-                <span class="metric-val" id="gate-boundary-score">1.00</span>
-                <span class="metric-name">Boundary Quality</span>
-              </div>
-              <div class="metric-item">
-                <span class="metric-val" id="gate-passed-chunks">0 / 0</span>
-                <span class="metric-name">Chunks Passed</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Chunk Grid View -->
-        <div class="chunk-pool-container">
-          <div class="pool-header">
-            <h3>Generated Semantic Chunks</h3>
-            <span class="badge" id="chunk-pool-badge">0 Chunks</span>
-          </div>
-          <div id="chunk-cards-grid" class="chunks-grid">
-            <div class="empty-state">No chunks generated yet. Ingest a document in Stage 1.</div>
-          </div>
-        </div>
-      </section>
-
-      <!-- STAGE 4: HYBRID SEARCH & SYNTHESIS -->
-      <section id="stage-4" class="stage-panel">
-        <div class="panel-header">
-          <div>
-            <h2>Stage 4: Dual-Path Hybrid Search & Answer Synthesis</h2>
-            <p>Agent 4 executes Dense Vector Search and Vectorless Outline Search simultaneously. Agent 5 verifies evidence sufficiency, and Agent 6 synthesizes a cited response.</p>
-          </div>
-        </div>
-
-        <!-- Query Box -->
-        <div class="query-box-card">
-          <div class="query-input-row">
-            <input type="text" id="query-input" placeholder="Ask any question about your ingested document (e.g. 'What encryption standards are used?' or 'What does section 4 say?')...">
-            <button id="btn-ask" class="btn-primary" onclick="runSearch()">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <span>Run Hybrid Search</span>
+        <!-- Step Navigation Tabs -->
+        <nav class="step-nav" id="sidebar-nav" role="tablist" aria-label="Pipeline views">
+            <button type="button" class="nav-item active" data-panel="panel-upload" role="tab" aria-selected="true">
+                <span class="nav-num">1</span>
+                <span>Document Upload</span>
             </button>
-          </div>
-          <div class="sample-queries">
-            <span class="label">Sample Queries:</span>
-            <div class="query-chips" id="query-chips-list">
-              <button class="chip" onclick="setQuery(this.innerText)">What encryption standards does the platform use?</button>
-              <button class="chip" onclick="setQuery(this.innerText)">What does section 4 say about pricing?</button>
-              <button class="chip" onclick="setQuery(this.innerText)">How do the security controls compare to the data plane architecture?</button>
-              <button class="chip" onclick="setQuery(this.innerText)">What is supervised learning and what algorithms are covered?</button>
-            </div>
-          </div>
-        </div>
+            <button type="button" class="nav-item locked" data-panel="panel-ingest" role="tab" aria-selected="false" aria-disabled="true">
+                <span class="nav-num">2</span>
+                <span>Ingestion &amp; Outline</span>
+            </button>
+            <button type="button" class="nav-item locked" data-panel="panel-chunk" role="tab" aria-selected="false" aria-disabled="true">
+                <span class="nav-num">3</span>
+                <span>Chunking &amp; Validation</span>
+            </button>
+            <button type="button" class="nav-item locked" data-panel="panel-retrieve" role="tab" aria-selected="false" aria-disabled="true">
+                <span class="nav-num">4</span>
+                <span>Hybrid Search</span>
+            </button>
+        </nav>
 
-        <!-- Dual Path Side-by-Side Comparison -->
-        <div class="dual-path-grid">
-          <!-- Vector Path -->
-          <div class="path-card vector-card">
-            <div class="path-header">
-              <div class="path-title">
-                <span class="path-badge vector">Vector Path</span>
-                <h3>Dense Embedding Search</h3>
-              </div>
-              <span class="path-engine">MiniLM-L6-v2 / Cosine Similarity</span>
-            </div>
-            <p class="path-desc">Matches chunks based on semantic vector distance.</p>
-            <div id="vector-matches-list" class="matches-list">
-              <div class="empty-state">Execute a query above to see dense vector matches.</div>
-            </div>
-          </div>
-
-          <!-- Vectorless Path -->
-          <div class="path-card vectorless-card">
-            <div class="path-header">
-              <div class="path-title">
-                <span class="path-badge vectorless">Vectorless Path</span>
-                <h3>JSON Tree Structure Search</h3>
-              </div>
-              <span class="path-engine">Outline Hierarchy Reasoning</span>
-            </div>
-            <p class="path-desc">Resolves section references, chapters, and outline breadcrumbs.</p>
-            <div id="vectorless-matches-list" class="matches-list">
-              <div class="empty-state">Execute a query above to see vectorless outline matches.</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Context Gate & Answer Synthesis Card -->
-        <div class="synthesis-container">
-          <!-- Agent 5 Context Gate -->
-          <div class="gate-summary-card" id="context-gate-card">
-            <div class="gate-header">
-              <div class="gate-title">
-                <div class="gate-status-indicator pass" id="context-gate-indicator"></div>
-                <div>
-                  <h3>Agent 5: Context Validation Gate</h3>
-                  <span id="context-gate-verdict" class="gate-verdict">WAITING</span>
+        <!-- ═══════════════════════════════ Panel 1: Upload ═══ -->
+        <section class="panel active" id="panel-upload" role="tabpanel" aria-label="Document Upload">
+            <div class="card">
+                <div class="card-hd">
+                    <div>
+                        <h2>Ingest Document</h2>
+                        <p>Upload a Markdown (<code>.md</code>), plain text (<code>.txt</code>), or PDF (<code>.pdf</code>) document to run Agents 1–3.</p>
+                    </div>
                 </div>
-              </div>
-              <div class="gate-metrics">
-                <div class="metric-item">
-                  <span class="metric-val" id="ctx-sufficiency">0.00</span>
-                  <span class="metric-name">Sufficiency</span>
-                </div>
-                <div class="metric-item">
-                  <span class="metric-val" id="ctx-groundedness">0.00</span>
-                  <span class="metric-name">Groundedness Risk</span>
-                </div>
-                <div class="metric-item">
-                  <span class="metric-val" id="ctx-rel-share">0.00</span>
-                  <span class="metric-name">Relevant Share</span>
-                </div>
-              </div>
-            </div>
-            <div class="gate-reason" id="context-gate-reason">Run a query to evaluate context evidence.</div>
-          </div>
+                <div class="card-bd">
+                    <div class="drop-zone" id="drop-zone" role="button" tabindex="0" aria-label="Upload document. Drag and drop or press Enter to browse files.">
+                        <div class="drop-icon" aria-hidden="true">
+                            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                <polyline points="17 8 12 3 7 8"/>
+                                <line x1="12" y1="3" x2="12" y2="15"/>
+                            </svg>
+                        </div>
+                        <p class="drop-title">Drag &amp; drop a document here, or click to browse</p>
+                        <p class="drop-sub">Supports <code>.md</code>, <code>.txt</code>, and <code>.pdf</code> — headings, tables, and lists are parsed deterministically</p>
+                        <input type="file" id="file-input" accept=".md,.txt,.markdown,.pdf" aria-label="Select document file">
+                    </div>
 
-          <!-- Agent 6 Synthesized Answer Card -->
-          <div class="answer-card" id="answer-card">
-            <div class="answer-header">
-              <div class="answer-title">
-                <span class="badge success">Agent 6: Grounded Answer</span>
-                <span class="model-tag" id="answer-model-tag">Heuristic / NIM</span>
-              </div>
-              <div class="answer-timing" id="answer-exec-time">0 ms</div>
+                    <div id="upload-inline-error" class="inline-feedback inline-error hidden" role="alert"></div>
+
+                    <div id="file-preview-area" class="file-preview-area hidden">
+                        <div class="file-meta">
+                            <div class="file-meta-left">
+                                <span class="file-badge" id="preview-ext">FILE</span>
+                                <span id="preview-name" class="file-name">—</span>
+                                <span id="preview-size" class="text-dim">—</span>
+                            </div>
+                            <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-file">Change File</button>
+                        </div>
+                        <label for="doc-textarea" class="sr-only">Document preview</label>
+                        <textarea id="doc-textarea" spellcheck="false" aria-label="Document content preview"></textarea>
+                    </div>
+                </div>
+                <div class="card-ft">
+                    <button type="button" class="btn btn-primary" id="btn-ingest" disabled>
+                        <span id="btn-ingest-label">Process Document</span>
+                        <span id="btn-ingest-spinner" class="spinner hidden" aria-hidden="true"></span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ═══════════════════════════════ Panel 2: Ingestion ═══ -->
+        <section class="panel" id="panel-ingest" role="tabpanel" aria-label="Ingestion and Outline">
+            <div class="stage-result" id="stage-ingest-summary">Ingest a document to view Agent 1 results.</div>
+
+            <div class="metrics-grid" id="ingest-metrics">
+                <div class="metric-card">
+                    <span class="metric-label">Task ID</span>
+                    <strong class="metric-val mono" id="meta-task-id">—</strong>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-label">Document ID</span>
+                    <strong class="metric-val mono" id="meta-doc-id">—</strong>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-label">Source File</span>
+                    <strong class="metric-val" id="meta-file-name">—</strong>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-label">Ingestion Confidence</span>
+                    <strong class="metric-val" id="meta-ingest-conf">—</strong>
+                </div>
             </div>
 
-            <div class="answer-body" id="answer-text">
-              Synthesized response will appear here after search execution.
+            <div class="grid-halves">
+                <div class="card">
+                    <div class="card-hd">
+                        <div>
+                            <h3>Document Outline Tree</h3>
+                            <p>Structural hierarchy used by the vectorless outline-reasoning path.</p>
+                        </div>
+                    </div>
+                    <div class="card-bd no-pad">
+                        <pre class="code-block" id="outline-json">No outline returned yet.</pre>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-hd">
+                        <div>
+                            <h3>Document Ingestion Payload</h3>
+                            <p>Structured result emitted by the ingestion pipeline.</p>
+                        </div>
+                    </div>
+                    <div class="card-bd no-pad">
+                        <pre class="code-block" id="doc-contract-json">—</pre>
+                    </div>
+                </div>
             </div>
 
-            <div class="citations-section">
-              <h4>Explicit Chunk Citations:</h4>
-              <div id="citations-list" class="citations-grid">
-                <!-- Dynamic Citations -->
-              </div>
+            <div class="panel-actions">
+                <button type="button" class="btn btn-secondary" data-nav="panel-upload">← Back to Upload</button>
+                <button type="button" class="btn btn-primary" data-nav="panel-chunk">View Chunks &amp; Validation →</button>
             </div>
-          </div>
-        </div>
-      </section>
+        </section>
+
+        <!-- ═══════════════════════════════ Panel 3: Chunking ═══ -->
+        <section class="panel" id="panel-chunk" role="tabpanel" aria-label="Chunking and Validation">
+            <div class="stage-result" id="stage-chunk-summary">Ingest a document to inspect chunk validation metrics.</div>
+
+            <div class="metrics-grid">
+                <div class="metric-card">
+                    <span class="metric-label">Chunks Stored</span>
+                    <strong class="metric-val" id="metric-stored">—</strong>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-label">Chunks Quarantined</span>
+                    <strong class="metric-val" id="metric-quarantined">—</strong>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-label">Validator Confidence</span>
+                    <strong class="metric-val" id="metric-val-conf">—</strong>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-label">Validation Retries</span>
+                    <strong class="metric-val" id="metric-val-retries">—</strong>
+                </div>
+            </div>
+
+            <div class="card spacer-b">
+                <div class="card-hd">
+                    <div>
+                        <h3>Validated Chunk Pool</h3>
+                        <p>Semantic chunk slots committed to the vector store after passing Agent 3 quality gates.</p>
+                    </div>
+                </div>
+                <div class="card-bd">
+                    <div id="chunk-list" class="chunk-grid">
+                        <p class="empty-state">No chunks indexed yet.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-hd">
+                    <div>
+                        <h3>Chunking &amp; Validation Stage Log (Agents 2–3)</h3>
+                        <p>Execution trace returned by the backend orchestrator.</p>
+                    </div>
+                </div>
+                <div class="card-bd no-pad">
+                    <pre class="code-block" id="chunk-val-json">—</pre>
+                </div>
+            </div>
+
+            <div class="panel-actions">
+                <button type="button" class="btn btn-secondary" data-nav="panel-ingest">← Back to Outline</button>
+                <button type="button" class="btn btn-primary" data-nav="panel-retrieve">Proceed to Hybrid Search →</button>
+            </div>
+        </section>
+
+        <!-- ═══════════════════════════════ Panel 4: Hybrid Search ═══ -->
+        <section class="panel" id="panel-retrieve" role="tabpanel" aria-label="Hybrid Search">
+            <div class="card spacer-b">
+                <div class="card-hd">
+                    <div>
+                        <h2>Query the Hybrid Pipeline</h2>
+                        <p>Executes Agent 4 (Vector + Vectorless Retrieval) → Agent 5 (Retrieval Validator) → Agent 6 (Synthesized Answer).</p>
+                    </div>
+                </div>
+                <div class="card-bd">
+                    <form id="ask-form" class="search-row" novalidate>
+                        <label for="query-input" class="sr-only">Enter your question</label>
+                        <input
+                            type="text"
+                            class="text-input"
+                            id="query-input"
+                            placeholder="Ask a question about the indexed document (e.g. What encryption standards are used?)"
+                            autocomplete="off"
+                        >
+                        <button type="submit" class="btn btn-primary" id="btn-ask">
+                            <span id="btn-ask-label">Ask Pipeline</span>
+                            <span id="btn-ask-spinner" class="spinner hidden" aria-hidden="true"></span>
+                        </button>
+                    </form>
+                    <div id="ask-inline-error" class="inline-feedback inline-error hidden" role="alert"></div>
+                </div>
+            </div>
+
+            <!-- Final Synthesized Answer Card -->
+            <div class="card answer-card spacer-b">
+                <div class="card-hd card-hd-flex">
+                    <div>
+                        <h3>Agent 6 — Synthesized Answer</h3>
+                        <p>Strictly grounded in validated context with explicit gap reporting.</p>
+                    </div>
+                    <span id="val2-badge" class="badge badge-idle">WAITING</span>
+                </div>
+                <div class="card-bd">
+                    <div id="final-answer" class="answer-body dim">Submit a query above to run hybrid retrieval and answer synthesis.</div>
+
+                    <div id="unanswered-area" class="gaps-box hidden" role="region" aria-label="Unanswered gaps">
+                        <div class="gaps-title">⚠ Unanswered Gaps / Insufficient Context</div>
+                        <ul id="unanswered-list" class="gaps-list"></ul>
+                    </div>
+
+                    <div id="citations-area" class="citations-area hidden" role="region" aria-label="Citations"></div>
+                </div>
+            </div>
+
+            <!-- Side-by-Side Retrieval Comparison -->
+            <div class="grid-halves">
+                <div class="card">
+                    <div class="card-hd card-hd-flex">
+                        <div>
+                            <h3><span class="tag tag-cyan">Vector Retrieval</span></h3>
+                            <p>Dense semantic similarity over chunk embeddings.</p>
+                        </div>
+                        <span class="count-pill" id="vector-count">0 hits</span>
+                    </div>
+                    <div class="card-bd">
+                        <div id="vector-cards" class="retrieval-list">
+                            <p class="empty-state">Awaiting query…</p>
+                        </div>
+                        <details class="raw-toggle">
+                            <summary>View Raw JSON</summary>
+                            <pre class="code-block code-block-sm" id="vector-results">Awaiting query…</pre>
+                        </details>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-hd card-hd-flex">
+                        <div>
+                            <h3><span class="tag tag-violet">Vectorless Retrieval</span></h3>
+                            <p>Structural outline traversal over document sections.</p>
+                        </div>
+                        <span class="count-pill" id="struct-count">0 hits</span>
+                    </div>
+                    <div class="card-bd">
+                        <div id="struct-cards" class="retrieval-list">
+                            <p class="empty-state">Awaiting query…</p>
+                        </div>
+                        <details class="raw-toggle">
+                            <summary>View Raw JSON</summary>
+                            <pre class="code-block code-block-sm" id="struct-results">Awaiting query…</pre>
+                        </details>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel-actions">
+                <button type="button" class="btn btn-secondary" data-nav="panel-chunk">← Back to Chunks</button>
+            </div>
+        </section>
+
     </main>
 
-    <!-- Swarm Orchestrator Logs Drawer -->
-    <aside class="terminal-drawer" id="terminal-drawer">
-      <div class="terminal-header">
-        <div class="terminal-title">
-          <span class="term-dot green"></span>
-          <span>Orchestrator Swarm Terminal</span>
+    <!-- ═══════════════════════════════════════ Footer ═══ -->
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <div class="footer-author">
+                <strong>Om K. Patil</strong>
+                <span class="footer-sep">·</span>
+                <span>AI/ML &amp; Full-Stack Developer</span>
+                <span class="footer-sep">·</span>
+                <span>B.Tech CSE (AI &amp; ML), Pimpri Chinchwad University, Pune</span>
+            </div>
+            <div class="footer-links">
+                <a href="https://github.com/ompatil0007" target="_blank" rel="noopener noreferrer">GitHub</a>
+                <a href="https://www.linkedin.com/in/om-patil-okp02" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+                <a href="https://om-patil-dev.vercel.app" target="_blank" rel="noopener noreferrer">Portfolio</a>
+                <a href="mailto:om709528@gmail.com">om709528@gmail.com</a>
+            </div>
         </div>
-        <button class="btn-clear-logs" onclick="clearLogs()">Clear</button>
-      </div>
-      <div class="terminal-body" id="terminal-logs">
-        <div class="log-line info">[System] Swarm Orchestrator online. Ready for document ingestion.</div>
-      </div>
-    </aside>
+    </footer>
+</div>
 
-  </div>
-
-  <script src="script.js"></script>
+<script src="script.js"></script>
 </body>
 </html>

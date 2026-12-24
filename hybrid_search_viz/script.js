@@ -1,541 +1,595 @@
-/**
- * Agentic RAG Swarm - Frontend Orchestrator Controller
- * Manages live document ingestion, JSON outline tree rendering,
- * chunk pool inspection, dual-path hybrid search, and quality gate metrics.
- */
+/* ── Agentic RAG — Hybrid Retrieval Lab (Frontend Controller) ─────────────── */
+const API = '';   // same-origin (FastAPI serves both /api and the static files)
 
-// Application State
-const state = {
-  currentStage: 1,
-  currentFile: null,
-  rawContent: "",
-  activeDoc: null,
-  chunks: [],
-  chunkValidation: null,
-  storeStatus: { has_data: false, chunk_count: 0, current_document: null },
-  sampleQueries: {
-    pdf_guide: [
-      "What is the 6-agent swarm architecture?",
-      "How does the dual-path hybrid search work?",
-      "What security standards and encryption are implemented?",
-      "What is the problem with traditional naive RAG?"
-    ],
-    acme: [
-      "What encryption standards does the platform use?",
-      "What does section 4 say about pricing?",
-      "How do the security controls compare to the data plane architecture?",
-      "What are the planned roadmap features?"
-    ],
-    ml: [
-      "What is supervised learning and what algorithms are covered?",
-      "What topics are covered in the Machine Learning syllabus index?",
-      "What is the vision of the department?",
-      "What are the classification models and their types?"
-    ],
-    txt_spec: [
-      "What storage engine and vector dimension are specified?",
-      "How does swarm coordination handle retries?",
-      "What cloud LLM endpoints are used for reasoning?"
-    ]
-  }
-};
+/* ── Utilities ────────────────────────────────────────────────────────────── */
+const $ = id => document.getElementById(id);
+const fmt = obj => JSON.stringify(obj, null, 2);
 
-// DOM Elements
-const elements = {
-  dropZone: document.getElementById('drop-zone'),
-  fileInput: document.getElementById('file-input'),
-  docPreviewText: document.getElementById('doc-preview-text'),
-  previewFilename: document.getElementById('preview-filename'),
-  previewFileType: document.getElementById('preview-filetype'),
-  btnProcessDoc: document.getElementById('btn-process-doc'),
-  storeWarning: document.getElementById('store-warning'),
-  activeDocName: document.getElementById('active-doc-name'),
-  activeChunkCount: document.getElementById('active-chunk-count'),
-  storeStatusText: document.getElementById('store-status-text'),
-  btnResetStore: document.getElementById('btn-reset-store'),
-  
-  // Stage 2
-  treeHierarchyView: document.getElementById('tree-hierarchy-view'),
-  rawJsonViewer: document.getElementById('raw-json-viewer'),
-  treeNodesCount: document.getElementById('tree-nodes-count'),
-  treeBlocksCount: document.getElementById('tree-blocks-count'),
+const ALL_AGENTS = [
+    'ingestion',
+    'chunking',
+    'chunk_validation',
+    'retrieval',
+    'retrieval_validation',
+    'answer_generation',
+];
 
-  // Stage 3
-  chunkCardsGrid: document.getElementById('chunk-cards-grid'),
-  chunkPoolBadge: document.getElementById('chunk-pool-badge'),
-  chunkGateStatusIndicator: document.getElementById('chunk-gate-status-indicator'),
-  chunkGateStatusLabel: document.getElementById('chunk-gate-status-label'),
-  gateCoherenceScore: document.getElementById('gate-coherence-score'),
-  gateBoundaryScore: document.getElementById('gate-boundary-score'),
-  gatePassedChunks: document.getElementById('gate-passed-chunks'),
+function setBadge(el, state, label) {
+    if (!el) return;
+    el.className = `badge badge-${state}`;
+    el.textContent = label;
+}
 
-  // Stage 4
-  queryInput: document.getElementById('query-input'),
-  btnAsk: document.getElementById('btn-ask'),
-  queryChipsList: document.getElementById('query-chips-list'),
-  vectorMatchesList: document.getElementById('vector-matches-list'),
-  vectorlessMatchesList: document.getElementById('vectorless-matches-list'),
-  contextGateIndicator: document.getElementById('context-gate-indicator'),
-  contextGateVerdict: document.getElementById('context-gate-verdict'),
-  ctxSufficiency: document.getElementById('ctx-sufficiency'),
-  ctxGroundedness: document.getElementById('ctx-groundedness'),
-  ctxRelShare: document.getElementById('ctx-rel-share'),
-  contextGateReason: document.getElementById('context-gate-reason'),
-  answerText: document.getElementById('answer-text'),
-  answerModelTag: document.getElementById('answer-model-tag'),
-  answerExecTime: document.getElementById('answer-exec-time'),
-  citationsList: document.getElementById('citations-list'),
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
 
-  // Terminal
-  terminalLogs: document.getElementById('terminal-logs')
-};
+function showError(message) {
+    const banner = $('error-banner');
+    const text = $('error-banner-text');
+    if (!banner || !text) return;
+    text.textContent = message;
+    banner.classList.remove('hidden');
+}
 
-// Initialize
-document.addEventListener('DOMContentLoaded', () => {
-  setupEventListeners();
-  checkStoreStatus();
-  // Auto-load Acme sample into preview by default
-  loadSample('acme');
+function clearError() {
+    const banner = $('error-banner');
+    if (banner) banner.classList.add('hidden');
+}
+
+function showInlineError(id, message) {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = message;
+    el.classList.remove('hidden');
+}
+
+function clearInlineError(id) {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = '';
+    el.classList.add('hidden');
+}
+
+$('error-banner-close')?.addEventListener('click', clearError);
+
+/* ── Pipeline Agent Visualizer ────────────────────────────────────────────── */
+function setAgentState(agent, state, label) {
+    const node = $(`agent-${agent}`);
+    const stateEl = $(`agent-state-${agent}`);
+    if (!node || !stateEl) return;
+    node.classList.remove('running', 'pass', 'fail');
+    if (state === 'running' || state === 'pass' || state === 'fail') {
+        node.classList.add(state);
+    }
+    stateEl.textContent = label;
+}
+
+function updateAgentsFromStages(stages) {
+    (stages || []).forEach(s => {
+        if (!ALL_AGENTS.includes(s.stage)) return;
+        const ok = s.status === 'pass';
+        const retryTag = s.retries > 0 ? ` · r${s.retries}` : '';
+        const conf = typeof s.confidence === 'number' ? ` (${s.confidence.toFixed(2)})` : '';
+        setAgentState(
+            s.stage,
+            ok ? 'pass' : 'fail',
+            `${ok ? 'Pass' : 'Fail'}${retryTag}${conf}`
+        );
+    });
+}
+
+/* ── System & Store Status ────────────────────────────────────────────────── */
+let storeReady = false;
+let isIngesting = false;
+let isAsking = false;
+
+async function checkStoreStatus() {
+    const dot = $('health-dot');
+    const statusText = $('status-text');
+    const storeTypeVal = $('store-type-val');
+    const chunkCountVal = $('chunk-count-val');
+    const banner = $('store-warning');
+
+    try {
+        const res = await fetch(`${API}/api/status`);
+        if (!res.ok) throw new Error(`Status HTTP ${res.status}`);
+        const data = await res.json();
+
+        storeReady = Boolean(data.ready);
+        if (dot) dot.className = 'status-dot online';
+        if (statusText) statusText.textContent = 'Online';
+        if (storeTypeVal) storeTypeVal.textContent = data.store_type || 'Unknown';
+        if (chunkCountVal) {
+            chunkCountVal.textContent = data.chunk_count >= 0 ? String(data.chunk_count) : 'N/A';
+        }
+
+        if (!storeReady) {
+            banner.innerHTML =
+                `<strong>Store is empty.</strong> Upload and process a document in ` +
+                `<strong>Step 1 — Document Upload</strong> before running hybrid search. ` +
+                `(${escapeHtml(data.store_type)}, chunks: ${escapeHtml(data.chunk_count)})`;
+            banner.classList.remove('hidden');
+        } else {
+            banner.classList.add('hidden');
+            // Allow jumping straight to Search if the backend already has chunks indexed
+            unlockNav('panel-retrieve');
+        }
+    } catch (e) {
+        storeReady = false;
+        if (dot) dot.className = 'status-dot offline';
+        if (statusText) statusText.textContent = 'Offline';
+        if (storeTypeVal) storeTypeVal.textContent = '—';
+        if (chunkCountVal) chunkCountVal.textContent = '—';
+    }
+}
+
+checkStoreStatus();
+setInterval(checkStoreStatus, 10000);
+
+/* ── Panel / Tab Navigation ───────────────────────────────────────────────── */
+const navItems = document.querySelectorAll('.nav-item');
+const panels = document.querySelectorAll('.panel');
+const pageTitle = $('page-title');
+
+function showPanel(id) {
+    panels.forEach(p => p.classList.remove('active'));
+    navItems.forEach(n => {
+        const active = n.dataset.panel === id;
+        n.classList.toggle('active', active);
+        n.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    const panel = $(id);
+    if (panel) panel.classList.add('active');
+    const nav = document.querySelector(`[data-panel="${id}"]`);
+    if (nav && pageTitle) {
+        pageTitle.textContent = nav.querySelector('span:last-child').textContent;
+    }
+}
+
+navItems.forEach(n => {
+    n.addEventListener('click', () => {
+        if (!n.classList.contains('locked')) showPanel(n.dataset.panel);
+    });
 });
 
-// Setup Event Listeners
-function setupEventListeners() {
-  // File Drop Zone
-  const dropZone = elements.dropZone;
-  ['dragenter', 'dragover'].forEach(eventName => {
-    dropZone.addEventListener(eventName, (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      dropZone.classList.add('drag-over');
+document.addEventListener('click', e => {
+    const btn = e.target.closest('[data-nav]');
+    if (btn) showPanel(btn.dataset.nav);
+});
+
+function unlockNav(panelId) {
+    const nav = document.querySelector(`[data-panel="${panelId}"]`);
+    if (nav) {
+        nav.classList.remove('locked');
+        nav.removeAttribute('aria-disabled');
+    }
+}
+
+/* ── File Upload ──────────────────────────────────────────────────────────── */
+const dropZone = $('drop-zone');
+const fileInput = $('file-input');
+const previewArea = $('file-preview-area');
+const docTextarea = $('doc-textarea');
+const btnIngest = $('btn-ingest');
+const btnClearFile = $('btn-clear-file');
+
+let uploadedFile = null;
+
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput.click();
+    }
+});
+
+['dragover', 'dragenter'].forEach(ev => {
+    dropZone.addEventListener(ev, e => {
+        e.preventDefault();
+        dropZone.classList.add('over');
     });
-  });
-
-  ['dragleave', 'drop'].forEach(eventName => {
-    dropZone.addEventListener(eventName, (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      dropZone.classList.remove('drag-over');
+});
+['dragleave', 'dragend', 'drop'].forEach(ev => {
+    dropZone.addEventListener(ev, e => {
+        e.preventDefault();
+        dropZone.classList.remove('over');
     });
-  });
-
-  dropZone.addEventListener('drop', (e) => {
-    const files = e.dataTransfer.files;
-    if (files.length > 0) {
-      handleFileSelected(files[0]);
+});
+dropZone.addEventListener('drop', e => {
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        loadFile(e.dataTransfer.files[0]);
     }
-  });
-
-  elements.fileInput.addEventListener('change', (e) => {
-    if (e.target.files.length > 0) {
-      handleFileSelected(e.target.files[0]);
+});
+fileInput.addEventListener('change', e => {
+    if (e.target.files && e.target.files[0]) {
+        loadFile(e.target.files[0]);
     }
-  });
+});
 
-  elements.btnResetStore.addEventListener('click', resetStore);
+btnClearFile?.addEventListener('click', () => {
+    uploadedFile = null;
+    fileInput.value = '';
+    previewArea.classList.add('hidden');
+    dropZone.style.display = 'flex';
+    docTextarea.value = '';
+    btnIngest.disabled = true;
+    clearInlineError('upload-inline-error');
+});
 
-  elements.queryInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      runSearch();
+function loadFile(file) {
+    clearInlineError('upload-inline-error');
+    clearError();
+
+    if (!/\.(md|txt|markdown|pdf)$/i.test(file.name)) {
+        showInlineError('upload-inline-error', 'Unsupported file format. Please upload a .md, .txt, or .pdf document.');
+        fileInput.value = '';
+        return;
     }
-  });
-}
 
-// Stage Navigation
-function switchStage(stepNum) {
-  state.currentStage = stepNum;
-  
-  // Update Stepper Tabs
-  document.querySelectorAll('.step-tab').forEach(tab => {
-    const tabStep = parseInt(tab.getAttribute('data-step'));
-    tab.classList.toggle('active', tabStep === stepNum);
-  });
+    uploadedFile = file;
+    const ext = (file.name.split('.').pop() || 'FILE').toUpperCase();
+    $('preview-ext').textContent = ext;
+    $('preview-name').textContent = file.name;
+    $('preview-size').textContent = `${(file.size / 1024).toFixed(1)} KB`;
+    dropZone.style.display = 'none';
+    previewArea.classList.remove('hidden');
+    btnIngest.disabled = false;
 
-  // Update Panels
-  document.querySelectorAll('.stage-panel').forEach(panel => {
-    panel.classList.remove('active');
-  });
-  const activePanel = document.getElementById(`stage-${stepNum}`);
-  if (activePanel) {
-    activePanel.classList.add('active');
-  }
-}
-
-// Logging
-function addLog(message, type = 'info') {
-  const line = document.createElement('div');
-  line.className = `log-line ${type}`;
-  line.textContent = message;
-  elements.terminalLogs.appendChild(line);
-  elements.terminalLogs.scrollTop = elements.terminalLogs.scrollHeight;
-}
-
-function clearLogs() {
-  elements.terminalLogs.innerHTML = '';
-  addLog('[System] Terminal logs cleared.', 'info');
-}
-
-// Handle File Selection
-function handleFileSelected(file) {
-  state.currentFile = file;
-  elements.previewFilename.textContent = file.name;
-  const ext = file.name.split('.').pop().toLowerCase();
-  elements.previewFileType.textContent = ext.toUpperCase();
-
-  if (ext === 'pdf') {
-    elements.docPreviewText.value = `[PDF Document Selected: ${file.name}]\n\nFile Size: ${(file.size / 1024).toFixed(1)} KB\n\nClick "Process Document & Run Swarm" to parse text, compute body font statistical clustering, build the Vectorless JSON Tree, and chunk hierarchically.`;
-    elements.docPreviewText.disabled = true;
-    addLog(`[System] PDF file loaded: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`, 'info');
-  } else {
-    elements.docPreviewText.disabled = false;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      state.rawContent = e.target.result;
-      elements.docPreviewText.value = state.rawContent;
-      addLog(`[System] Loaded ${file.name} (${state.rawContent.length} chars)`, 'info');
-    };
-    reader.readAsText(file);
-  }
-}
-
-// Load Pre-built Sample
-async function loadSample(sampleName) {
-  try {
-    addLog(`[System] Fetching sample document: ${sampleName}...`, 'info');
-    const response = await fetch(`/api/sample-content?sample=${sampleName}`);
-    if (!response.ok) throw new Error('Sample fetch failed');
-    const data = await response.json();
-    
-    state.currentFile = null;
-    state.rawContent = data.content;
-    const ext = data.filename.split('.').pop().toUpperCase();
-    elements.previewFilename.textContent = data.filename;
-    elements.previewFileType.textContent = ext;
-
-    if (data.is_binary && data.ingest_result) {
-      elements.docPreviewText.disabled = true;
-      elements.docPreviewText.value = data.content;
-      renderPipelineResults(data.ingest_result);
-      addLog(`[System] PDF Sample '${data.filename}' ingested successfully (${data.ingest_result.chunks.length} chunks generated).`, 'success');
+    if (/\.pdf$/i.test(file.name)) {
+        docTextarea.value =
+            `[PDF binary — "${file.name}" (${(file.size / 1024).toFixed(1)} KB)]\n\n` +
+            `This PDF will be sent to the backend where PyMuPDF extracts text spans and infers headings by font size.`;
+        docTextarea.readOnly = true;
     } else {
-      elements.docPreviewText.disabled = false;
-      elements.docPreviewText.value = data.content;
-      addLog(`[System] Sample '${data.filename}' ready for processing.`, 'success');
+        docTextarea.readOnly = false;
+        const reader = new FileReader();
+        reader.onload = e => { docTextarea.value = e.target.result; };
+        reader.onerror = () => {
+            showInlineError('upload-inline-error', 'Could not read the selected file preview.');
+        };
+        reader.readAsText(file);
     }
-
-    // Update Sample Query Chips
-    updateQueryChips(sampleName);
-  } catch (err) {
-    addLog(`[System] Error loading sample: ${err.message}`, 'error');
-  }
 }
 
-function updateQueryChips(sampleKey) {
-  const queries = state.sampleQueries[sampleKey] || state.sampleQueries.acme;
-  elements.queryChipsList.innerHTML = queries.map(q => 
-    `<button class="chip" onclick="setQuery(this.innerText)">${q}</button>`
-  ).join('');
-}
+/* ── Stage 1 → 3: Ingest ──────────────────────────────────────────────────── */
+const pipelineBadge = $('pipeline-badge');
 
-function setQuery(text) {
-  elements.queryInput.value = text;
-}
+btnIngest.addEventListener('click', async () => {
+    if (!uploadedFile || isIngesting) return;
 
-// Process Document (Stage 1 -> Run Swarm)
-async function processDocument() {
-  const btn = elements.btnProcessDoc;
-  btn.disabled = true;
-  btn.innerHTML = `<span class="logo-pulse"></span> Processing Swarm...`;
+    isIngesting = true;
+    clearError();
+    clearInlineError('upload-inline-error');
 
-  addLog('==================================================', 'info');
-  addLog('[Orchestrator] Starting Document Ingestion Pipeline...', 'info');
+    btnIngest.disabled = true;
+    $('btn-ingest-label').textContent = 'Processing…';
+    $('btn-ingest-spinner').classList.remove('hidden');
+    setBadge(pipelineBadge, 'running', 'INGESTING');
 
-  try {
-    let response;
-    if (state.currentFile) {
-      const formData = new FormData();
-      formData.append('file', state.currentFile);
-      response = await fetch('/api/ingest', { method: 'POST', body: formData });
+    setAgentState('ingestion', 'running', 'Running…');
+    setAgentState('chunking', 'running', 'Queued');
+    setAgentState('chunk_validation', 'running', 'Queued');
+    setAgentState('retrieval', 'idle', 'Idle');
+    setAgentState('retrieval_validation', 'idle', 'Idle');
+    setAgentState('answer_generation', 'idle', 'Idle');
+
+    try {
+        const form = new FormData();
+        form.append('file', uploadedFile);
+
+        const res = await fetch(`${API}/api/ingest`, { method: 'POST', body: form });
+        let data;
+        try {
+            data = await res.json();
+        } catch {
+            throw new Error(`Server returned an unexpected response (HTTP ${res.status}).`);
+        }
+
+        if (!res.ok) {
+            throw new Error(data.detail || `Ingestion failed (HTTP ${res.status}).`);
+        }
+
+        updateAgentsFromStages(data.stages);
+        renderIngestPanel(data, uploadedFile.name);
+        renderChunkPanel(data);
+
+        await checkStoreStatus();
+
+        const isOk = data.final_status === 'success';
+        setBadge(pipelineBadge, isOk ? 'pass' : 'fail', isOk ? 'INDEXED' : 'FAILED');
+        unlockNav('panel-ingest');
+        unlockNav('panel-chunk');
+        if (isOk) unlockNav('panel-retrieve');
+        showPanel('panel-ingest');
+    } catch (err) {
+        setBadge(pipelineBadge, 'fail', 'ERROR');
+        setAgentState('ingestion', 'fail', 'Error');
+        showInlineError('upload-inline-error', `Ingestion failed: ${err.message}`);
+        showError(`Could not process "${uploadedFile.name}": ${err.message}`);
+    } finally {
+        isIngesting = false;
+        btnIngest.disabled = !uploadedFile;
+        $('btn-ingest-label').textContent = 'Process Document';
+        $('btn-ingest-spinner').classList.add('hidden');
+    }
+});
+
+/* ── Render: Ingest Panel ─────────────────────────────────────────────────── */
+function renderIngestPanel(data, fileName) {
+    const status = data.final_status === 'success' ? 'pass' : 'fail';
+    const ingestStage = (data.stages || []).find(s => s.stage === 'ingestion') || {};
+    const banner = $('stage-ingest-summary');
+    banner.className = `stage-result ${status}`;
+    banner.textContent =
+        `Agent 1 (Ingestion): ${status.toUpperCase()} · ` +
+        `Confidence: ${ingestStage.confidence ?? '—'} · ` +
+        `${data.escalation_reason || 'Document processed.'}`;
+
+    const docField = data.result?.document;
+    const docId = typeof docField === 'string'
+        ? docField
+        : (docField?.doc_id || '—');
+
+    $('meta-task-id').textContent = data.task_id || '—';
+    $('meta-doc-id').textContent = docId;
+    $('meta-file-name').textContent = fileName || '—';
+    $('meta-ingest-conf').textContent =
+        typeof ingestStage.confidence === 'number'
+            ? ingestStage.confidence.toFixed(2)
+            : '—';
+
+    if (docField && typeof docField === 'object' && Array.isArray(docField.outline)) {
+        $('outline-json').textContent = fmt(docField.outline);
     } else {
-      const textContent = elements.docPreviewText.value;
-      const filename = elements.previewFilename.textContent || 'document.md';
-      response = await fetch('/api/ingest', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: textContent, filename: filename })
-      });
+        $('outline-json').textContent =
+            'The backend indexed the document outline inside the active vector store ' +
+            'and returned a summary payload.\n\n' +
+            fmt({
+                document_id: docId,
+                chunks_stored: data.result?.chunks_stored ?? 0,
+                chunks_quarantined: data.result?.chunks_quarantined ?? 0,
+                note: 'Run a query in Step 4 to see the section_path hierarchy surfaced by the Vectorless path.',
+            });
     }
 
-    const data = await response.json();
-    if (!response.ok || data.status === 'error') {
-      throw new Error(data.message || 'Ingestion failed');
+    const contractObj = { ...(data.result || {}) };
+    if (contractObj.document && typeof contractObj.document === 'object') {
+        const cleanDoc = { ...contractObj.document };
+        delete cleanDoc.block_tree;
+        contractObj.document = cleanDoc;
+    }
+    $('doc-contract-json').textContent = fmt(contractObj);
+}
+
+/* ── Render: Chunk Panel ──────────────────────────────────────────────────── */
+function renderChunkPanel(data) {
+    const stages = data.stages || [];
+    const chunkStage = stages.find(s => s.stage === 'chunk_validation') || {};
+    const valStatus = chunkStage.status === 'pass' ? 'pass' : 'fail';
+    const chunksStored = data.result?.chunks_stored ?? 0;
+    const chunksQuarantined = data.result?.chunks_quarantined ?? 0;
+
+    const banner = $('stage-chunk-summary');
+    banner.className = `stage-result ${valStatus}`;
+    banner.textContent =
+        `Agent 3 (Chunk Validator): ${valStatus.toUpperCase()} · ` +
+        `Confidence: ${chunkStage.confidence ?? '—'} · ` +
+        `Stored: ${chunksStored} · Quarantined: ${chunksQuarantined}`;
+
+    $('metric-stored').textContent = String(chunksStored);
+    $('metric-quarantined').textContent = String(chunksQuarantined);
+    $('metric-val-conf').textContent =
+        typeof chunkStage.confidence === 'number'
+            ? chunkStage.confidence.toFixed(2)
+            : '—';
+    $('metric-val-retries').textContent = String(chunkStage.retries ?? 0);
+
+    const chunkStages = stages.filter(s => s.stage === 'chunking' || s.stage === 'chunk_validation');
+    $('chunk-val-json').textContent = fmt(chunkStages);
+
+    const chunkList = $('chunk-list');
+    if (chunksStored === 0) {
+        chunkList.innerHTML = '<p class="empty-state">No chunks were stored for this document.</p>';
+        return;
     }
 
-    // Output server logs to terminal
-    if (data.logs) {
-      data.logs.forEach(l => addLog(l, 'info'));
+    const docField = data.result?.document;
+    const prefix = typeof docField === 'string' && docField ? docField : 'chunk';
+    chunkList.innerHTML = '';
+    for (let i = 1; i <= chunksStored; i++) {
+        const card = document.createElement('div');
+        card.className = 'chunk-card';
+        card.innerHTML =
+            `<div class="chunk-card-id">${escapeHtml(prefix)}-c${String(i).padStart(3, '0')}</div>` +
+            `<div class="chunk-card-meta">` +
+            `<span class="meta-pill meta-pill-ok">validated</span>` +
+            `<span class="meta-pill">embedded</span>` +
+            `</div>`;
+        chunkList.appendChild(card);
+    }
+}
+
+/* ── Stage 4 → 6: Hybrid Search ───────────────────────────────────────────── */
+const askForm = $('ask-form');
+const btnAsk = $('btn-ask');
+const queryInput = $('query-input');
+
+askForm?.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (isAsking) return;
+
+    clearError();
+    clearInlineError('ask-inline-error');
+
+    const query = queryInput.value.trim();
+    if (!query) {
+        showInlineError('ask-inline-error', 'Please enter a question before running the pipeline.');
+        queryInput.focus();
+        return;
     }
 
-    state.activeDoc = data.document;
-    state.chunks = data.chunks || [];
-    state.chunkValidation = data.chunk_validation;
-
-    // Render Stage 2: JSON Tree
-    renderOutlineTree(data.document);
-
-    // Render Stage 3: Chunks & Gate
-    renderChunkPool(data.chunks, data.chunk_validation);
-
-    // Update Header Badges
     await checkStoreStatus();
+    if (!storeReady) {
+        showInlineError('ask-inline-error', 'No document is indexed yet. Upload and process a document in Step 1 first.');
+        showPanel('panel-upload');
+        return;
+    }
 
-    addLog(`[Orchestrator] Ingestion Complete in ${data.execution_time_ms} ms!`, 'success');
+    isAsking = true;
+    btnAsk.disabled = true;
+    queryInput.disabled = true;
+    $('btn-ask-label').textContent = 'Searching…';
+    $('btn-ask-spinner').classList.remove('hidden');
 
-    // Automatically transition to Stage 2
-    setTimeout(() => {
-      switchStage(2);
-    }, 400);
+    setBadge(pipelineBadge, 'running', 'RETRIEVING');
+    setBadge($('val2-badge'), 'running', 'RUNNING');
+    setAgentState('retrieval', 'running', 'Running…');
+    setAgentState('retrieval_validation', 'running', 'Queued');
+    setAgentState('answer_generation', 'running', 'Queued');
 
-  } catch (err) {
-    addLog(`[Orchestrator] ERROR: ${err.message}`, 'error');
-    alert(`Ingestion Error: ${err.message}`);
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg><span>Process Document & Run Swarm</span>`;
-  }
-}
+    $('final-answer').textContent = 'Running hybrid retrieval and validation gates…';
+    $('final-answer').className = 'answer-body dim';
+    $('citations-area').classList.add('hidden');
+    $('unanswered-area').classList.add('hidden');
+    $('vector-cards').innerHTML = '<p class="empty-state">Running dense vector search…</p>';
+    $('struct-cards').innerHTML = '<p class="empty-state">Running vectorless outline traversal…</p>';
+    $('vector-results').textContent = 'Running dense vector search…';
+    $('struct-results').textContent = 'Running vectorless outline traversal…';
 
-// Render Stage 2: Outline Tree & JSON Viewer
-function renderOutlineTree(doc) {
-  if (!doc) return;
+    try {
+        const form = new FormData();
+        form.append('query', query);
 
-  elements.treeNodesCount.textContent = `Headings: ${doc.outline ? doc.outline.length : 0}`;
-  elements.treeBlocksCount.textContent = `Blocks: ${doc.blocks ? doc.blocks.length : 0}`;
+        const res = await fetch(`${API}/api/ask`, { method: 'POST', body: form });
+        let data;
+        try {
+            data = await res.json();
+        } catch {
+            throw new Error(`Server returned an unexpected response (HTTP ${res.status}).`);
+        }
 
-  // Visual Hierarchy List
-  if (doc.outline && doc.outline.length > 0) {
-    elements.treeHierarchyView.innerHTML = doc.outline.map(node => {
-      const indent = (node.level - 1) * 20;
-      return `
-        <div class="tree-node-item" style="margin-left: ${indent}px;">
-          <span class="level-badge level-h${node.level}">H${node.level}</span>
-          <span class="node-heading-text">${node.heading}</span>
-          <span class="node-offset">[${node.start_offset}:${node.end_offset}]</span>
-        </div>
-      `;
+        if (!res.ok) {
+            throw new Error(data.detail || `Query failed (HTTP ${res.status}).`);
+        }
+
+        updateAgentsFromStages(data.stages);
+        renderRetrievePanel(data);
+
+        const isOk = data.final_status === 'success';
+        setBadge(pipelineBadge, isOk ? 'pass' : 'fail', isOk ? 'DONE' : 'REFUSED');
+    } catch (err) {
+        // Preserve entered query text on failure
+        setBadge(pipelineBadge, 'fail', 'ERROR');
+        setBadge($('val2-badge'), 'fail', 'ERROR');
+        setAgentState('retrieval', 'fail', 'Error');
+        $('final-answer').textContent = `Could not complete the request: ${err.message}`;
+        $('final-answer').className = 'answer-body';
+        showInlineError('ask-inline-error', `Request failed: ${err.message}`);
+    } finally {
+        isAsking = false;
+        btnAsk.disabled = false;
+        queryInput.disabled = false;
+        $('btn-ask-label').textContent = 'Ask Pipeline';
+        $('btn-ask-spinner').classList.add('hidden');
+    }
+});
+
+/* ── Render: Retrieve Panel ───────────────────────────────────────────────── */
+function renderRetrievalCards(containerId, chunks, emptyMsg) {
+    const el = $(containerId);
+    if (!el) return;
+    if (!chunks.length) {
+        el.innerHTML = `<p class="empty-state">${escapeHtml(emptyMsg)}</p>`;
+        return;
+    }
+    el.innerHTML = chunks.map(c => {
+        const score = typeof c.relevance_score === 'number' ? c.relevance_score : 0;
+        const pct = Math.max(0, Math.min(100, Math.round(score * 100)));
+        const tagClass =
+            c.source_path === 'both' ? 'tag-both' :
+            c.source_path === 'vectorless' ? 'tag-violet' : 'tag-cyan';
+        return `
+            <article class="ret-card">
+                <div class="ret-top">
+                    <span class="ret-id">${escapeHtml(c.chunk_id)}</span>
+                    <span class="tag ${tagClass}">${escapeHtml(c.source_path)}</span>
+                </div>
+                <div class="ret-path">${escapeHtml(c.section_path || 'Document root')}</div>
+                <div class="ret-bar" title="Relevance score: ${score.toFixed(3)}">
+                    <div class="ret-bar-fill" style="width:${pct}%"></div>
+                </div>
+                <p class="ret-text">${escapeHtml(c.text || '')}</p>
+                <div class="ret-score">Score: ${score.toFixed(3)}</div>
+            </article>
+        `;
     }).join('');
-  } else {
-    elements.treeHierarchyView.innerHTML = `<div class="empty-state">No outline nodes detected.</div>`;
-  }
-
-  // Raw JSON Schema
-  elements.rawJsonViewer.textContent = JSON.stringify(doc, null, 2);
 }
 
-function copyJsonTree() {
-  const jsonText = elements.rawJsonViewer.textContent;
-  navigator.clipboard.writeText(jsonText).then(() => {
-    addLog('[System] Document contract JSON copied to clipboard.', 'info');
-  });
-}
+function renderRetrievePanel(data) {
+    const stages = data.stages || [];
+    const valStage = stages.find(s => s.stage === 'retrieval_validation') || {};
 
-// Render Stage 3: Chunks & Quality Gate
-function renderChunkPool(chunks, gateResult) {
-  // Quality Gate Card
-  if (gateResult) {
-    elements.gateCoherenceScore.textContent = gateResult.coherence_score.toFixed(2);
-    elements.gateBoundaryScore.textContent = gateResult.boundary_quality.toFixed(2);
-    elements.gatePassedChunks.textContent = `${gateResult.passed_chunks} / ${gateResult.total_chunks}`;
-    elements.chunkGateStatusLabel.textContent = gateResult.status.toUpperCase();
-    
-    elements.chunkGateStatusIndicator.className = `gate-status-indicator ${gateResult.status}`;
-  }
+    const retrieved = data.result?.retrieval?.retrieved_chunks ?? [];
+    const vChunks = retrieved.filter(c => c.source_path === 'vector' || c.source_path === 'both');
+    const sChunks = retrieved.filter(c => c.source_path === 'vectorless' || c.source_path === 'both');
 
-  // Chunk Grid
-  elements.chunkPoolBadge.textContent = `${chunks.length} Chunks`;
-  if (chunks && chunks.length > 0) {
-    elements.chunkCardsGrid.innerHTML = chunks.map(c => `
-      <div class="chunk-card">
-        <div class="chunk-header">
-          <span class="chunk-id">${c.chunk_id}</span>
-          <span class="chunk-tokens">${c.token_count} tokens</span>
-        </div>
-        <div class="chunk-path">${c.section_path}</div>
-        <div class="chunk-text">${escapeHtml(c.text)}</div>
-      </div>
-    `).join('');
-  } else {
-    elements.chunkCardsGrid.innerHTML = `<div class="empty-state">No chunks available.</div>`;
-  }
-}
+    $('vector-count').textContent = `${vChunks.length} ${vChunks.length === 1 ? 'hit' : 'hits'}`;
+    $('struct-count').textContent = `${sChunks.length} ${sChunks.length === 1 ? 'hit' : 'hits'}`;
 
-// Run Stage 4: Dual-Path Hybrid Search & Synthesis
-async function runSearch() {
-  const query = elements.queryInput.value.trim();
-  if (!query) {
-    alert('Please enter a query to search.');
-    return;
-  }
+    renderRetrievalCards('vector-cards', vChunks, 'No vector matches returned.');
+    renderRetrievalCards('struct-cards', sChunks, 'No vectorless outline matches returned.');
 
-  if (!state.storeStatus.has_data) {
-    elements.storeWarning.classList.remove('hidden');
-    switchStage(1);
-    addLog('[Orchestrator] Store is empty. Please process a document first.', 'warning');
-    return;
-  }
+    $('vector-results').textContent = vChunks.length ? fmt(vChunks) : 'No vector matches returned.';
+    $('struct-results').textContent = sChunks.length ? fmt(sChunks) : 'No vectorless matches returned.';
 
-  const btn = elements.btnAsk;
-  btn.disabled = true;
-  btn.innerHTML = `<span class="logo-pulse"></span> Searching Swarm...`;
+    const citationsArea = $('citations-area');
+    const unansweredArea = $('unanswered-area');
+    const unansweredList = $('unanswered-list');
+    citationsArea.classList.add('hidden');
+    unansweredArea.classList.add('hidden');
 
-  addLog('--------------------------------------------------', 'info');
-  addLog(`[Orchestrator] Running Hybrid Query: "${query}"`, 'info');
+    if (data.final_status === 'success' && data.result?.answer) {
+        const conf = typeof valStage.confidence === 'number' ? valStage.confidence.toFixed(2) : '?';
+        setBadge($('val2-badge'), 'pass', `PASS · CONF ${conf}`);
 
-  try {
-    const response = await fetch('/api/ask', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: query })
-    });
+        const ans = data.result.answer;
+        $('final-answer').textContent = ans.answer || 'No answer text returned.';
+        $('final-answer').className = 'answer-body';
 
-    const data = await response.json();
-    if (!response.ok || data.status === 'error') {
-      throw new Error(data.message || 'Search execution failed');
-    }
+        if (Array.isArray(ans.unanswered_parts) && ans.unanswered_parts.length) {
+            unansweredList.innerHTML = ans.unanswered_parts
+                .map(part => `<li>${escapeHtml(part)}</li>`)
+                .join('');
+            unansweredArea.classList.remove('hidden');
+        }
 
-    if (data.logs) {
-      data.logs.forEach(l => addLog(l, 'info'));
-    }
-
-    const ret = data.retrieval;
-    const val = data.retrieval_validation;
-    const ans = data.answer;
-
-    // 1. Vector Path Matches
-    if (ret && ret.vector_matches && ret.vector_matches.length > 0) {
-      elements.vectorMatchesList.innerHTML = ret.vector_matches.map(m => `
-        <div class="match-item">
-          <div class="match-header">
-            <span class="match-cid">${m.chunk_id}</span>
-            <span class="match-score">Score: ${m.score.toFixed(3)}</span>
-          </div>
-          <div class="match-path">${m.section_path}</div>
-          <div class="match-text">${escapeHtml(m.text.substring(0, 140))}...</div>
-        </div>
-      `).join('');
+        if (Array.isArray(ans.citations) && ans.citations.length) {
+            citationsArea.innerHTML =
+                '<div class="citations-hd">Citations &amp; Source References</div>' +
+                ans.citations.map(c => `
+                    <div class="cit-row">
+                        <span class="cit-ids">${escapeHtml((c.chunk_ids || []).join(', ') || 'source')}</span>
+                        <span class="cit-claim">${escapeHtml(c.claim || '')}</span>
+                    </div>
+                `).join('');
+            citationsArea.classList.remove('hidden');
+        }
     } else {
-      elements.vectorMatchesList.innerHTML = `<div class="empty-state">No dense vector matches returned.</div>`;
+        const reason = data.escalation_reason || 'Insufficient context — query refused to prevent hallucination.';
+        const isInsufficient = data.result?.error === 'insufficient_context';
+        setBadge($('val2-badge'), 'fail', isInsufficient ? 'INSUFFICIENT CONTEXT' : 'FAILED');
+        $('final-answer').textContent = isInsufficient
+            ? 'The pipeline refused to answer because the retrieved context did not pass the sufficiency gate.'
+            : reason;
+        $('final-answer').className = 'answer-body';
+
+        unansweredList.innerHTML = `<li>${escapeHtml(reason)}</li>`;
+        unansweredArea.classList.remove('hidden');
     }
-
-    // 2. Vectorless Path Matches
-    if (ret && ret.vectorless_matches && ret.vectorless_matches.length > 0) {
-      elements.vectorlessMatchesList.innerHTML = ret.vectorless_matches.map(m => `
-        <div class="match-item">
-          <div class="match-header">
-            <span class="match-cid">${m.chunk_id}</span>
-            <span class="match-score">Rank ${m.rank}</span>
-          </div>
-          <div class="match-path">${m.section_path}</div>
-          <div class="match-text">${escapeHtml(m.text.substring(0, 140))}...</div>
-        </div>
-      `).join('');
-    } else {
-      elements.vectorlessMatchesList.innerHTML = `<div class="empty-state">No vectorless outline matches returned.</div>`;
-    }
-
-    // 3. Context Validation Gate
-    if (val) {
-      elements.contextGateVerdict.textContent = val.status.toUpperCase();
-      elements.contextGateIndicator.className = `gate-status-indicator ${val.status}`;
-      elements.ctxSufficiency.textContent = val.sufficiency.toFixed(2);
-      elements.ctxGroundedness.textContent = val.groundedness_risk.toFixed(2);
-      elements.ctxRelShare.textContent = val.relevant_share.toFixed(2);
-      elements.contextGateReason.textContent = val.reason;
-    }
-
-    // 4. Synthesized Answer & Citations
-    if (ans) {
-      elements.answerText.textContent = ans.answer;
-      elements.answerModelTag.textContent = ans.model_used || 'Heuristic Synthesis';
-      elements.answerExecTime.textContent = `${data.execution_time_ms} ms`;
-
-      if (ans.citations && ans.citations.length > 0) {
-        elements.citationsList.innerHTML = ans.citations.map(c => `
-          <div class="citation-chip">
-            <div class="citation-meta">
-              <span>[${c.citation_id}] Chunk: ${c.chunk_id}</span>
-              <span>${c.section_path}</span>
-            </div>
-            <div class="citation-snippet">"${escapeHtml(c.snippet)}"</div>
-          </div>
-        `).join('');
-      } else {
-        elements.citationsList.innerHTML = `<div class="empty-state">No citations attached.</div>`;
-      }
-    }
-
-    addLog(`[Orchestrator] Query synthesis completed in ${data.execution_time_ms} ms.`, 'success');
-
-  } catch (err) {
-    addLog(`[Orchestrator] Query Error: ${err.message}`, 'error');
-    alert(`Query Error: ${err.message}`);
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>Run Hybrid Search</span>`;
-  }
-}
-
-// Check Store Status from Backend API
-async function checkStoreStatus() {
-  try {
-    const res = await fetch('/api/status');
-    const data = await res.json();
-    state.storeStatus = data;
-
-    elements.activeChunkCount.textContent = data.chunk_count || 0;
-    elements.activeDocName.textContent = data.current_document || 'None';
-
-    if (data.has_data) {
-      elements.storeWarning.classList.add('hidden');
-      elements.storeStatusText.textContent = `Store: Ready (${data.chunk_count} chunks)`;
-    } else {
-      elements.storeStatusText.textContent = 'Store: Empty';
-    }
-  } catch (err) {
-    elements.storeStatusText.textContent = 'Store: Offline';
-  }
-}
-
-// Reset Store
-async function resetStore() {
-  if (!confirm('Are you sure you want to reset the store and clear all ingested data?')) {
-    return;
-  }
-  try {
-    await fetch('/api/reset', { method: 'POST' });
-    addLog('[Orchestrator] Vector store and outline indices cleared.', 'warning');
-    state.activeDoc = null;
-    state.chunks = [];
-    state.chunkValidation = null;
-
-    elements.treeHierarchyView.innerHTML = `<div class="empty-state">No document outline loaded. Process a document in Stage 1.</div>`;
-    elements.rawJsonViewer.textContent = '// Document JSON schema will appear here after ingestion...';
-    elements.chunkCardsGrid.innerHTML = `<div class="empty-state">No chunks generated yet. Ingest a document in Stage 1.</div>`;
-    elements.vectorMatchesList.innerHTML = `<div class="empty-state">Execute a query above to see dense vector matches.</div>`;
-    elements.vectorlessMatchesList.innerHTML = `<div class="empty-state">Execute a query above to see vectorless outline matches.</div>`;
-    elements.answerText.textContent = 'Synthesized response will appear here after search execution.';
-    elements.citationsList.innerHTML = '';
-
-    await checkStoreStatus();
-    switchStage(1);
-  } catch (err) {
-    addLog(`[System] Reset failed: ${err.message}`, 'error');
-  }
-}
-
-// Helper: Escape HTML
-function escapeHtml(text) {
-  if (!text) return '';
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
 }

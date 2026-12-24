@@ -1,217 +1,201 @@
-"""
-Multi-Agent Swarm Orchestrator.
-Manages the end-to-end lifecycle of document ingestion, quality gates,
-dual-path hybrid retrieval, automated retry loops, and answer synthesis.
-"""
+"""The ORCHESTRATOR.
 
-import time
-from typing import List, Optional
-from agentic_rag.contracts import (
-    Document,
+Routes work between the six specialist agents and enforces the quality gates.
+It never reads documents or answers questions itself; it decides what happens
+on failure - retry with the validator's feedback, quarantine, or escalate to a
+human. A visible failure is always better than a silent one.
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .agents import answer, chunk_validator, chunking, ingestion, retrieval, retrieval_validator
+from .contracts import (
     Chunk,
     ChunkValidationResult,
-    RetrievalResult,
-    RetrievalValidationResult,
-    AnswerResult,
     PipelineResult,
+    StageLogEntry,
 )
-from agentic_rag.agents.ingestion import ingest_file, ingest_text
-from agentic_rag.agents.chunking import chunk_document
-from agentic_rag.agents.chunk_validator import validate_chunk_pool
-from agentic_rag.agents.retrieval import retrieve_hybrid
-from agentic_rag.agents.retrieval_validator import validate_retrieved_context
-from agentic_rag.agents.synthesis import synthesize_final_answer
-from agentic_rag.store import get_store
-from agentic_rag.config import settings
+from .llm import LLMOutputError
 
 
-class SwarmOrchestrator:
-    """Coordinates the 6-agent swarm pipeline."""
+class Orchestrator:
+    def __init__(self, store, embedder, brain, max_retries: int = 2,
+                 top_k: int = 8, log_dir: str = "logs"):
+        self.store = store
+        self.embedder = embedder
+        self.brain = brain
+        self.max_retries = max_retries
+        self.top_k = top_k
+        self.log_path = Path(log_dir) / "stage_log.jsonl"
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        self._stage_log: list[StageLogEntry] = []
 
-    def __init__(self):
-        self.store = get_store()
+    # ------------------------------------------------------------ public API
 
-    def run_ingestion_pipeline(
-        self,
-        file_path: Optional[str] = None,
-        raw_text: Optional[str] = None,
-        filename: str = "document.md",
-    ) -> PipelineResult:
-        """
-        Executes Ingestion Workflow:
-        Agent 1 (Ingestion) -> Agent 2 (Chunking) -> Agent 3 (Chunk Validation Gate) -> Store Indexing.
-        """
-        start_time = time.time()
-        logs: List[str] = []
+    def ingest(self, file_path: str) -> PipelineResult:
+        task_id = uuid.uuid4().hex[:8]
+        self._stage_log = []
 
-        logs.append("[Orchestrator] Initializing Document Ingestion Pipeline...")
+        # Stage 1: ingestion (deterministic; a fail here is a hard stop).
+        ing = ingestion.ingest_file(file_path)
+        self._log("ingestion", ing.status, ing.confidence, 0)
+        if ing.status != "pass" or ing.document is None:
+            return self._result(task_id, "failed", None, ing.reason)
 
-        # Stage 1: Ingestion & Structural Parser
-        logs.append(f"[Agent 1: Ingestion] Parsing structure and building JSON outline for '{filename}'...")
+        doc = ing.document
         try:
-            if file_path:
-                document: Document = ingest_file(file_path)
-            elif raw_text:
-                document: Document = ingest_text(raw_text, filename=filename)
-            else:
-                raise ValueError("Either file_path or raw_text must be provided.")
-        except Exception as e:
-            logs.append(f"[Agent 1: Ingestion] ERROR: {str(e)}")
-            return PipelineResult(
-                stage="Agent 1: Ingestion",
-                status="error",
-                logs=logs,
-                execution_time_ms=round((time.time() - start_time) * 1000, 2),
+            chunks, validation, retries = self._chunk_with_gates(doc)
+        except LLMOutputError as exc:
+            self._log("chunk_validation", "fail", 0.0, self.max_retries)
+            return self._result(task_id, "escalated_to_human", None,
+                                f"chunk judge produced malformed output: {exc}")
+
+        if validation.status != "pass":
+            # Retries exhausted: quarantine failing chunks, keep the passing
+            # ones so one bad section never blocks the whole document.
+            passing, failing = self._split_by_score(chunks, validation)
+            if passing:
+                self._store_chunks(doc.doc_id, passing)
+                self._quarantine(doc.doc_id, failing, validation)
+                self._log("quarantine", "pass", 0.9, retries)
+                return self._result(task_id, "success",
+                                    {"document": doc.doc_id, "chunks_stored": len(passing),
+                                     "chunks_quarantined": len(failing)},
+                                    f"stored {len(passing)} chunk(s); {len(failing)} quarantined for human review")
+            return self._result(task_id, "escalated_to_human", None,
+                                f"all {len(chunks)} chunks failed validation after {retries} retries")
+
+        self._store_chunks(doc.doc_id, chunks)
+        return self._result(task_id, "success",
+                            {"document": doc.doc_id, "chunks_stored": len(chunks),
+                             "chunks_quarantined": 0},
+                            f"stored {len(chunks)} validated chunk(s)")
+
+    def ask(self, query: str) -> PipelineResult:
+        task_id = uuid.uuid4().hex[:8]
+        self._stage_log = []
+
+        try:
+            ret, validation, retries = self._retrieve_with_gates(query)
+        except LLMOutputError as exc:
+            self._log("retrieval_validation", "fail", 0.0, self.max_retries)
+            return self._result(task_id, "failed", None,
+                                f"retrieval judge produced malformed output: {exc}")
+
+        if validation.status != "pass":
+            # Never pass ungrounded context to ANSWER_AGENT. Fail visibly.
+            return self._result(
+                task_id, "failed",
+                {"error": "insufficient_context"},
+                f"retrieval could not satisfy the validator after {retries} retry attempt(s): "
+                f"{validation.retry_feedback or validation.reason}",
             )
 
-        logs.append(
-            f"[Agent 1: Ingestion] Extracted {len(document.outline)} outline headings and {len(document.blocks)} blocks. Document ID: {document.doc_id}"
+        try:
+            ans = answer.generate_answer(query, ret.retrieved_chunks, self.brain)
+        except LLMOutputError as exc:
+            self._log("answer_generation", "fail", 0.0, 0)
+            return self._result(task_id, "failed", None,
+                                f"answer agent produced malformed output: {exc}")
+        self._log("answer_generation", ans.status, ans.confidence, 0)
+
+        return self._result(
+            task_id, "success" if ans.status == "pass" else "failed",
+            {"answer": ans, "retrieval": ret}, ans.reason,
         )
 
-        # Stage 2: Semantic Chunker
-        logs.append("[Agent 2: Semantic Chunker] Dividing document along hierarchical section boundaries...")
-        chunks: List[Chunk] = chunk_document(document)
-        logs.append(f"[Agent 2: Semantic Chunker] Generated {len(chunks)} semantic chunks with outline breadcrumbs.")
+    # ----------------------------------------------------- stage internals
 
-        # Stage 3: Chunk Validation Gate
-        logs.append("[Agent 3: Chunk Validator] Validating chunk coherence and boundary integrity...")
-        chunk_val: ChunkValidationResult = validate_chunk_pool(document, chunks)
-        logs.append(
-            f"[Agent 3: Chunk Validator] Gate Status: {chunk_val.status.upper()} (Coherence: {chunk_val.coherence_score:.2f}, Boundary Quality: {chunk_val.boundary_quality:.2f})"
-        )
-
-        if chunk_val.status == "fail":
-            logs.append("[Agent 3: Chunk Validator] Document failed chunk quality gate.")
-            return PipelineResult(
-                stage="Agent 3: Chunk Validation Gate",
-                status="validation_failed",
-                document=document,
-                chunks=chunks,
-                chunk_validation=chunk_val,
-                logs=logs,
-                execution_time_ms=round((time.time() - start_time) * 1000, 2),
-            )
-
-        # Index into Store
-        logs.append("[Orchestrator] Storing document outline and indexing chunk embeddings...")
-        self.store.add_document(document)
-        self.store.add_chunks(chunks)
-        status = self.store.get_status()
-        logs.append(f"[Orchestrator] Pipeline Ingestion Complete. Active Store Records: {status.get('chunk_count', 0)} ({status.get('store_type', 'in_memory')})")
-
-        return PipelineResult(
-            stage="Ingestion Complete",
-            status="success",
-            document=document,
-            chunks=chunks,
-            chunk_validation=chunk_val,
-            logs=logs,
-            execution_time_ms=round((time.time() - start_time) * 1000, 2),
-        )
-
-    def run_query_pipeline(self, query: str) -> PipelineResult:
-        """
-        Executes Query Workflow:
-        Agent 4 (Hybrid Retrieval) -> Agent 5 (Context Validator) -> [Feedback Retry Loop] -> Agent 6 (Synthesis).
-        """
-        start_time = time.time()
-        logs: List[str] = []
-
-        logs.append(f"[Orchestrator] Received Query: \"{query}\"")
-
-        # Check Store Status
-        store_status = self.store.get_status()
-        if not store_status["has_data"]:
-            logs.append("[Orchestrator] Store is currently empty! Please ingest a document first.")
-            return PipelineResult(
-                stage="Store Check",
-                status="error",
-                logs=logs,
-                execution_time_ms=round((time.time() - start_time) * 1000, 2),
-            )
-
-        current_query = query
+    def _chunk_with_gates(self, doc):
         retries = 0
-        max_retries = settings.max_retrieval_retries
+        feedback = None
+        chunks_result = chunking.chunk_document(doc)
+        self._log("chunking", chunks_result.status, chunks_result.confidence, 0)
 
-        retrieval_res: Optional[RetrievalResult] = None
-        val_res: Optional[RetrievalValidationResult] = None
+        validation = chunk_validator.validate_chunks(chunks_result.chunks, self.brain)
+        self._log("chunk_validation", validation.status, validation.confidence, 0)
+        while validation.status != "pass" and retries < self.max_retries:
+            retries += 1
+            feedback = validation.retry_feedback
+            chunks_result = chunking.chunk_document(doc, retry_feedback=feedback)
+            self._log("chunking", chunks_result.status, chunks_result.confidence, retries)
+            validation = chunk_validator.validate_chunks(chunks_result.chunks, self.brain)
+            self._log("chunk_validation", validation.status, validation.confidence, retries)
+        return chunks_result.chunks, validation, retries
 
-        while retries <= max_retries:
-            # Stage 4: Dual-Path Hybrid Retrieval
-            logs.append(
-                f"[Agent 4: Hybrid Retrieval] Executing Dense Vector + Vectorless Outline Search (Attempt {retries+1}/{max_retries+1})..."
-            )
-            top_k_boost = min(8, 4 + retries * 2)
-            retrieval_res = retrieve_hybrid(
-                query=current_query,
-                top_k_vector=top_k_boost,
-                top_k_vectorless=top_k_boost,
-                top_k_final=min(6, 4 + retries),
-            )
-            logs.append(
-                f"[Agent 4: Hybrid Retrieval] Retrieved {len(retrieval_res.vector_matches)} vector matches, "
-                f"{len(retrieval_res.vectorless_matches)} vectorless outline matches -> {len(retrieval_res.combined_chunks)} fused candidates."
-            )
+    def _retrieve_with_gates(self, query):
+        retries = 0
+        feedback = None
+        ret = retrieval.retrieve(query, self.store, self.embedder, self.brain,
+                                 self.top_k, retry_feedback=feedback)
+        self._log("retrieval", ret.status, ret.confidence, 0)
+        if not ret.retrieved_chunks:
+            # Empty retrieval: still run the gate so the failure is documented.
+            validation = retrieval_validator.validate_retrieval(query, [], self.brain)
+            self._log("retrieval_validation", validation.status, validation.confidence, 0)
+            return ret, validation, retries
+        validation = retrieval_validator.validate_retrieval(query, ret.retrieved_chunks, self.brain)
+        self._log("retrieval_validation", validation.status, validation.confidence, 0)
+        while validation.status != "pass" and retries < self.max_retries:
+            retries += 1
+            feedback = validation.retry_feedback
+            ret = retrieval.retrieve(query, self.store, self.embedder, self.brain,
+                                     self.top_k, retry_feedback=feedback)
+            self._log("retrieval", ret.status, ret.confidence, retries)
+            validation = retrieval_validator.validate_retrieval(query, ret.retrieved_chunks, self.brain)
+            self._log("retrieval_validation", validation.status, validation.confidence, retries)
+        return ret, validation, retries
 
-            # Stage 5: Context Validation Gate
-            logs.append("[Agent 5: Context Validator] Inspecting sufficiency, groundedness risk, and relevance share...")
-            val_res = validate_retrieved_context(
-                query=query, chunks=retrieval_res.combined_chunks, retry_count=retries
-            )
-            logs.append(
-                f"[Agent 5: Context Validator] Verdict: {val_res.status.upper()} | Sufficiency: {val_res.sufficiency:.2f} | Groundedness Risk: {val_res.groundedness_risk:.2f} | Relevant Share: {val_res.relevant_share:.2f}"
-            )
+    def _store_chunks(self, doc_id: str, chunks: list[Chunk]) -> None:
+        if not chunks:
+            return
+        vectors = self.embedder.embed_texts([c.text for c in chunks])
+        self.store.upsert_doc(doc_id, chunks, vectors)
 
-            if val_res.status == "pass":
-                logs.append("[Agent 5: Context Validator] Context Gate Passed! Proceeding to Synthesis.")
-                break
-            else:
-                retries += 1
-                if retries <= max_retries:
-                    logs.append(
-                        f"[Agent 5: Context Validator] Gate Rejected: {val_res.reason}. Actionable Feedback: \"{val_res.retry_feedback}\""
-                    )
-                    logs.append(f"[Orchestrator] Triggering Feedback Loop: Expanding search depth & reformulating query...")
-                else:
-                    logs.append(
-                        f"[Agent 5: Context Validator] Retrieval could not satisfy validator after {max_retries} retries: {val_res.reason}"
-                    )
+    @staticmethod
+    def _split_by_score(chunks: list[Chunk], validation: ChunkValidationResult):
+        passed_ids = {s.chunk_id for s in validation.chunk_scores if s.passed}
+        passing = [c for c in chunks if c.chunk_id in passed_ids]
+        failing = [c for c in chunks if c.chunk_id not in passed_ids]
+        return passing, failing
 
-        if val_res and val_res.status != "pass":
-            return PipelineResult(
-                stage="Agent 5: Context Validation Gate",
-                status="validation_failed",
-                retrieval=retrieval_res,
-                retrieval_validation=val_res,
-                logs=logs,
-                execution_time_ms=round((time.time() - start_time) * 1000, 2),
-            )
+    def _quarantine(self, doc_id: str, failing: list[Chunk],
+                    validation: ChunkValidationResult) -> None:
+        fixes = {s.chunk_id: s.suggested_fix for s in validation.chunk_scores}
+        qpath = self.log_path.parent / "quarantine.jsonl"
+        with qpath.open("a", encoding="utf-8") as fh:
+            for c in failing:
+                fh.write(json.dumps({
+                    "timestamp": _now(),
+                    "doc_id": doc_id,
+                    "chunk_id": c.chunk_id,
+                    "suggested_fix": fixes.get(c.chunk_id),
+                    "text": c.text[:300],
+                }) + "\n")
 
-        # Stage 6: Answer Synthesis
-        logs.append("[Agent 6: Answer Synthesis] Synthesizing grounded response with source chunk citations...")
-        answer_res: AnswerResult = synthesize_final_answer(
-            query=query, chunks=retrieval_res.combined_chunks if retrieval_res else []
-        )
-        logs.append(
-            f"[Agent 6: Answer Synthesis] Generated response with {len(answer_res.citations)} explicit citations (Confidence: {answer_res.confidence*100:.0f}%)."
-        )
+    # ------------------------------------------------------------ bookkeeping
 
+    def _log(self, stage: str, status: str, confidence: float, retries: int) -> None:
+        entry = StageLogEntry(stage=stage, status=status,
+                              confidence=round(float(confidence), 3),
+                              retries=retries, timestamp=_now())
+        self._stage_log.append(entry)
+        with self.log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry.__dict__) + "\n")
+
+    def _result(self, task_id: str, final_status: str, result, escalation_reason) -> PipelineResult:
         return PipelineResult(
-            stage="Query Pipeline Complete",
-            status="success",
-            retrieval=retrieval_res,
-            retrieval_validation=val_res,
-            answer=answer_res,
-            logs=logs,
-            execution_time_ms=round((time.time() - start_time) * 1000, 2),
+            task_id=task_id,
+            final_status=final_status,
+            stages=list(self._stage_log),
+            result=result,
+            escalation_reason=escalation_reason,
         )
 
 
-# Global Orchestrator instance
-_GLOBAL_ORCHESTRATOR = SwarmOrchestrator()
-
-
-def get_orchestrator() -> SwarmOrchestrator:
-    """Get global orchestrator instance."""
-    return _GLOBAL_ORCHESTRATOR
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")

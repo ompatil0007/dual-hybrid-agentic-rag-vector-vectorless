@@ -1,20 +1,11 @@
-"""
-Agentic RAG Swarm Package
-Deterministic Structural Chunking, 6-Agent Swarm Orchestrator, Dual-Path Hybrid Search, and Quality Gates.
-"""
+"""Agentic RAG: a 6-agent, self-validating hybrid retrieval pipeline.
 
-from agentic_rag.contracts import (
-    Document,
-    OutlineNode,
-    Block,
-    Chunk,
-    ChunkValidationResult,
-    RetrievalMatch,
-    RetrievalResult,
-    RetrievalValidationResult,
-    Citation,
-    AnswerResult,
-    PipelineResult,
-)
+Pipeline: Ingestion -> Chunking -> Chunk Validation -> Hybrid Retrieval
+(vector + vectorless) -> Retrieval Validation -> Answer Generation,
+coordinated by an Orchestrator that retries failed stages instead of letting
+them fail silently.
+"""
+from .config import Config
+from .pipeline import AgenticRAG
 
-__version__ = "1.0.0"
+__all__ = ["AgenticRAG", "Config"]

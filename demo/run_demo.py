@@ -1,109 +1,65 @@
-"""
-Interactive CLI Demonstration Script for Agentic RAG Swarm.
-Executes end-to-end multi-agent pipeline demonstration in terminal.
-"""
+"""Scripted seminar demo for the Agentic RAG pipeline.
 
+Run with no arguments to ingest the sample documents and ask the demo
+questions; or pass --ingest / --ask to drive it manually:
+
+    python demo/run_demo.py
+    python demo/run_demo.py --ingest docs/my_doc.md --ask "your question"
+"""
+from __future__ import annotations
+
+import argparse
 import sys
-import time
 from pathlib import Path
 
-# Add project root to sys.path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from agentic_rag.pipeline import AgenticRAG
+from agentic_rag import AgenticRAG  # noqa: E402
 
-CYAN = "\033[96m"
-GREEN = "\033[92m"
-YELLOW = "\033[93m"
-RED = "\033[91m"
-MAGENTA = "\033[95m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+DOCS_DIR = Path(__file__).resolve().parent / "sample_docs"
 
-
-def print_banner():
-    print(f"\n{CYAN}{BOLD}" + "=" * 70)
-    print("      AGENTIC RAG & DUAL-PATH HYBRID SEARCH DEMONSTRATION")
-    print("      6-Agent Multi-Stage Swarm with Ingestion & Quality Gates")
-    print("=" * 70 + f"{RESET}\n")
+# (kind, question) - each kind exercises a different pipeline strength.
+DEMO_QUESTIONS = [
+    ("vector", "What encryption standards does the platform use to protect data at rest?"),
+    ("structural", "What does section 4 of the product spec say about pricing?"),
+    ("multi-hop", "How do the security audit findings compare with the encryption promises in the product spec?"),
+    ("honest-failure", "What warranty does Acme provide for its on-premise appliance hardware?"),
+]
 
 
-def run_demo():
-    print_banner()
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Agentic RAG demo")
+    parser.add_argument("--ingest", nargs="*", default=None, help="document files to ingest")
+    parser.add_argument("--ask", action="append", default=None, help="question to ask")
+    parser.add_argument("--verbose", action="store_true", help="print retrieved chunks")
+    args = parser.parse_args()
+
     rag = AgenticRAG()
 
-    # Step 1: Ingest Acme AI Platform
-    sample_file = Path(__file__).resolve().parent / "sample_docs" / "acme_ai_platform.md"
-    print(f"{BOLD}[Step 1] Ingesting Document:{RESET} {sample_file.name}")
-    print(f"{YELLOW}Running Agents 1 -> 2 -> 3...{RESET}")
-
-    ingest_result = rag.ingest(file_path=str(sample_file), filename=sample_file.name)
-
-    if ingest_result.status != "success":
-        print(f"{RED}[FAIL] Ingestion failed: {ingest_result.stage}{RESET}")
+    if args.ingest is not None or args.ask is not None:
+        for doc in args.ingest or []:
+            AgenticRAG.print_result(rag.ingest_document(doc))
+        for question in args.ask or []:
+            AgenticRAG.print_result(rag.ask(question), verbose=args.verbose)
         return
 
-    doc = ingest_result.document
-    print(f"{GREEN}[PASS] Ingestion Succeeded in {ingest_result.execution_time_ms} ms{RESET}")
-    print(f"  * Document Title: {doc.title}")
-    print(f"  * Outline Headings Extracted: {len(doc.outline)}")
-    print(f"  * Structural Chunks Generated: {len(ingest_result.chunks)}")
-    print(f"  * Chunk Quality Gate Coherence Score: {ingest_result.chunk_validation.coherence_score:.2f}")
+    print("=" * 76)
+    print("AGENTIC RAG - SEMINAR DEMO")
+    print("=" * 76)
 
-    # Step 2: Test Diverse Query Scenarios
-    test_queries = [
-        ("What encryption standards does the platform use?", "Dense Vector Semantic Match"),
-        ("What does section 4 say about pricing tiers?", "Vectorless Structural JSON Tree Match"),
-        ("How do the security controls compare to the data plane architecture?", "Dual-Path Cross-Section Fusion"),
-    ]
+    docs = sorted(DOCS_DIR.glob("*.md"))
+    print(f"\n[1/2] Ingesting {len(docs)} sample documents "
+          "(ingestion -> chunking -> chunk validation)...")
+    for doc in docs:
+        AgenticRAG.print_result(rag.ingest_document(doc))
 
-    for idx, (query, query_type) in enumerate(test_queries, start=1):
-        print(f"\n{CYAN}{BOLD}" + "-" * 70)
-        print(f"Query {idx}: \"{query}\"")
-        print(f"Goal: Demonstrating {query_type}")
-        print("-" * 70 + f"{RESET}")
-
-        time.sleep(0.5)
-        print(f"{YELLOW}Running Agents 4 (Hybrid Retrieval) -> 5 (Context Gate) -> 6 (Synthesis)...{RESET}")
-
-        result = rag.ask(query)
-
-        if result.status == "success":
-            print(f"{GREEN}[SUCCESS] Query Pipeline Finished in {result.execution_time_ms} ms{RESET}\n")
-
-            # Retrieval Breakdown
-            ret = result.retrieval
-            print(f"{BOLD}1. Vector Path Matches ({len(ret.vector_matches)}):{RESET}")
-            for m in ret.vector_matches[:2]:
-                print(f"   - [{m.chunk_id}] (Score: {m.score:.3f}) {m.section_path}")
-
-            print(f"\n{BOLD}2. Vectorless Path Matches ({len(ret.vectorless_matches)}):{RESET}")
-            for m in ret.vectorless_matches[:2]:
-                print(f"   - [{m.chunk_id}] (Score: {m.score:.3f}) {m.section_path}")
-
-            # Validation Gate
-            val = result.retrieval_validation
-            print(f"\n{BOLD}3. Context Validation Gate:{RESET}")
-            print(f"   - Status: {GREEN}{val.status.upper()}{RESET}")
-            print(f"   - Sufficiency: {val.sufficiency:.2f} | Groundedness Risk: {val.groundedness_risk:.2f} | Relevant Share: {val.relevant_share:.2f}")
-
-            # Final Synthesized Answer
-            ans = result.answer
-            print(f"\n{BOLD}4. Synthesized Answer ({ans.model_used}):{RESET}")
-            print(f"{ans.answer}")
-
-            print(f"\n{BOLD}5. Source Attribution / Citations ({len(ans.citations)}):{RESET}")
-            for cit in ans.citations:
-                print(f"   [{cit.citation_id}] Chunk {cit.chunk_id} -> {cit.section_path}")
-        else:
-            print(f"{RED}[FAIL] Query Failed at stage: {result.stage}{RESET}")
-            if result.retrieval_validation:
-                print(f"Reason: {result.retrieval_validation.reason}")
-
-    print(f"\n{GREEN}{BOLD}" + "=" * 70)
-    print("      ALL DEMONSTRATION QUERIES EXECUTED SUCCESSFULLY")
-    print("=" * 70 + f"{RESET}\n")
+    print("\n[2/2] Querying (hybrid retrieval -> retrieval validation -> answer)...")
+    for kind, question in DEMO_QUESTIONS:
+        print("\n" + "=" * 76)
+        print(f"QUERY [{kind}]: {question}")
+        print("=" * 76)
+        AgenticRAG.print_result(rag.ask(question), verbose=args.verbose)
 
 
 if __name__ == "__main__":
-    run_demo()
+    main()

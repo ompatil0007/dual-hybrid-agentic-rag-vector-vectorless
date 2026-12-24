@@ -1,57 +1,80 @@
-# Acme AI Platform Specification
+# Acme AI Platform
 
-## 1. Executive Summary
-The Acme AI Platform is an enterprise-grade, distributed AI inference and retrieval orchestration system designed for high-concurrency enterprise workloads. It delivers sub-50ms vector search latency across multi-billion token corpora with guaranteed data isolation, zero data retention for model providers, and rigorous multi-agent governance.
+Product specification for the Acme AI Platform, version 3.2. This specification
+describes the architecture, security controls, pricing model, and roadmap of the
+platform. Acme ships quarterly updates and publishes this document to customers.
 
-## 2. Architecture & Data Plane
-The architecture is partitioned into three distinct tiers:
+## 1. Overview
+
+The Acme AI Platform is a managed service for building and operating AI
+assistants over private document collections. Customers upload documents, the
+platform indexes them, and end users ask natural language questions. Every
+answer is traceable to the underlying source documents.
+
+The platform serves two audiences: administrators who configure document
+libraries, and end users who query them. Both interact through a single web
+console and a REST API.
+
+## 2. Architecture
+
+The platform is split into a control plane and a data plane, with all customer
+content isolated by workspace.
 
 ### 2.1 Control Plane
-The Control Plane orchestrates request routing, semantic cache management, API rate limiting, and agentic workflows. It is deployed as a resilient Kubernetes service running across three availability zones.
 
-### 2.2 Data Plane & Vector Engine
-The Data Plane manages document chunking, sparse keyword indexing, dense vector indexing, and reciprocal rank fusion reranking. Vectors are indexed using HNSW (Hierarchical Navigable Small World) graphs with cosine distance metrics.
+The control plane handles authentication, workspace configuration, and billing.
+It stores no customer documents. All control plane traffic runs inside a
+private network.
 
-### 2.3 Agent Swarm Orchestrator
-The Agent Swarm executes a 6-phase pipeline:
-1. Ingestion & Structural Parser: Maps hierarchical outline trees.
-2. Semantic Chunker: Preserves section breadcrumbs up to 500 tokens.
-3. Chunk Quality Gate: Validates coherence and boundary integrity.
-4. Dual-Path Hybrid Retrieval: Queries dense vectors and vectorless outline trees simultaneously.
-5. Context Validation Gate: Evaluates sufficiency and groundedness risk.
-6. Answer Synthesis: Generates grounded answers with strict citation anchors.
+### 2.2 Data Plane
 
-## 3. Security & Compliance Standards
-Acme AI Platform adheres to rigorous enterprise security and compliance standards:
+The data plane performs document indexing and query processing. Indexing jobs
+run on isolated worker nodes and are horizontally scaled by document volume.
+Query latency is p95 under 800 milliseconds for a ten-thousand document library.
 
-### 3.1 Encryption Standards
-- **Data in Transit:** All traffic is encrypted using TLS 1.3 with AES-256-GCM cipher suites.
-- **Data at Rest:** All vector indices, metadata databases, and storage volumes are encrypted using customer-managed AWS KMS or Azure Key Vault keys with AES-256 encryption.
+Key components of the data plane include:
 
-### 3.2 Compliance Certifications
-The platform is certified compliant with:
-- SOC 2 Type II
-- ISO 27001 / ISO 27701
-- HIPAA Security Rule
-- GDPR & CCPA Privacy Directives
+- An ingestion gateway that normalizes PDF, DOCX, HTML, and Markdown documents.
+- A chunking service that preserves headings, tables, and list structure.
+- A hybrid retrieval engine that combines dense vector search with a structure index.
+- A validation service that scores retrieved context before answer generation.
 
-## 4. Pricing & Licensing Tiers
-The platform provides transparent tiered pricing based on indexed document volume and monthly active queries:
+## 3. Security & Encryption
 
-### 4.1 Developer Tier
-- Price: $0 / month
-- Limits: Up to 10,000 document chunks, 5,000 queries/month, community support.
+All customer data is encrypted at rest and in transit. Data at rest is
+protected with AES-256-GCM, and data in transit uses TLS 1.3. Encryption keys
+are managed in a dedicated key management service, and keys are rotated every
+ninety days automatically.
 
-### 4.2 Professional Tier
-- Price: $499 / month
-- Limits: Up to 500,000 document chunks, 100,000 queries/month, 99.9% uptime SLA.
+| Layer | Standard |
+|---|---|
+| Data at rest | AES-256-GCM |
+| Data in transit | TLS 1.3 |
+| Key management | Dedicated KMS, 90-day rotation |
+| Hashing | SHA-256 for integrity checks |
 
-### 4.3 Enterprise Tier
-- Price: Custom pricing (Starting at $2,500 / month)
-- Limits: Unlimited document chunks, dedicated VPC deployment, 99.99% uptime SLA, 24/7 dedicated support.
+Encryption standards are reviewed annually against industry guidance. The
+platform also supports customer-managed keys for enterprise workspaces, which
+allow customers to rotate keys on demand without platform intervention.
 
-## 5. Roadmap & Future Innovations
-- **Q1:** Real-time multi-modal audio and video ingestion support.
-- **Q2:** Cross-region active-active pgvector replication with sub-second synchronization.
-- **Q3:** Autonomous agent tool calling and self-correcting code execution sandboxes.
-- **Q4:** On-premise air-gapped deployment packages for defense and healthcare sectors.
+## 4. Pricing
+
+Pricing is tiered by monthly active users. The Starter tier costs $99 per
+month and includes ten seats and one document library. The Growth tier costs
+$499 per month with fifty seats. The Enterprise tier costs $1,999 per month
+with unlimited seats and dedicated support.
+
+All tiers include the hybrid retrieval engine and the validation pipeline.
+Annual billing receives a fifteen percent discount. Pricing is reviewed each
+quarter, and customers are notified sixty days before any change.
+
+## 5. Roadmap
+
+Planned capabilities for the next two quarters:
+
+- Multi-document cross-referencing in answers.
+- Fine-grained access control per document section.
+- Batch evaluation tooling for retrieval quality.
+- Regional data residency in three additional regions.
+
+The roadmap is indicative and may change based on customer feedback.
